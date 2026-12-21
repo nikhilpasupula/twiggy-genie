@@ -7,9 +7,15 @@ import { handleMcpMethodNotAllowed, handleMcpPost } from "./mcp/server.js";
 import { authRouter } from "./routes/authRoutes.js";
 import { cartRouter } from "./routes/cartRoutes.js";
 import { catalogRouter } from "./routes/catalogRoutes.js";
+import { createChatRouter } from "./routes/chatRoutes.js";
 import { orderRouter } from "./routes/orderRoutes.js";
+import type { InteractionRunner } from "./agent/genie.js";
 
-export function createApp() {
+export interface CreateAppOptions {
+  customInteractionRunner?: InteractionRunner;
+}
+
+export function createApp(options?: CreateAppOptions) {
   const app = express();
 
   app.use(
@@ -59,11 +65,12 @@ export function createApp() {
     });
   });
 
-  // Commerce REST API
+  // Commerce REST API & Streaming Genie Agent
   app.use("/api", authRouter);
   app.use("/api", catalogRouter);
   app.use("/api", cartRouter);
   app.use("/api", orderRouter);
+  app.use("/api", createChatRouter({ customInteractionRunner: options?.customInteractionRunner }));
 
   // Remote Streamable HTTP MCP Server
   app.post("/mcp", (req, res) => {

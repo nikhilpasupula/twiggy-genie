@@ -22,6 +22,8 @@ export type ErrorCode =
   | "HIGH_VALUE_CONFIRMATION_REQUIRED"
   | "ORDER_NOT_FOUND"
   | "ORDER_CANNOT_CANCEL"
+  | "SESSION_NOT_FOUND"
+  | "GEMINI_API_KEY_MISSING"
   | "INTERNAL_ERROR";
 
 export class AppError extends Error {

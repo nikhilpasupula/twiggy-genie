@@ -8,11 +8,12 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace=@twiggy/shared && npm run build --workspace=@twiggy/api",
+    "build": "npm run build --workspace=@twiggy/shared && npm run build --workspace=@twiggy/api && npm run build --workspace=@twiggy/web",
     "dev:api": "npm run dev --workspace=@twiggy/api",
+    "dev:web": "npm run dev --workspace=@twiggy/web",
     "seed": "npm run seed --workspace=@twiggy/api",
     "test": "npm run test --workspace=@twiggy/api",
-    "typecheck": "npm run typecheck --workspace=@twiggy/shared && npm run typecheck --workspace=@twiggy/api"
+    "typecheck": "npm run typecheck --workspace=@twiggy/shared && npm run typecheck --workspace=@twiggy/api && npm run typecheck --workspace=@twiggy/web"
   },
   "engines": {
     "node": ">=20.0.0"

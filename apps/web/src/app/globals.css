@@ -1,0 +1,124 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overflow-x: hidden;
+  }
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 108, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 113, 108, 0.42);
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in-up {
+  animation: fadeInUp 0.22s ease-out both;
+}
+
+/* Clean Markdown typography inside assistant bubbles */
+.genie-prose {
+  font-size: 0.915rem;
+  line-height: 1.58;
+  color: #1c1917;
+}
+
+.genie-prose p {
+  margin: 0.4em 0;
+}
+
+.genie-prose p:first-child {
+  margin-top: 0;
+}
+
+.genie-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.genie-prose ul,
+.genie-prose ol {
+  margin: 0.45em 0;
+  padding-left: 1.25em;
+}
+
+.genie-prose ul {
+  list-style-type: disc;
+}
+
+.genie-prose ol {
+  list-style-type: decimal;
+}
+
+.genie-prose li {
+  margin: 0.2em 0;
+}
+
+.genie-prose strong {
+  font-weight: 700;
+  color: #1c1917;
+}
+
+.genie-prose code {
+  font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.8em;
+  background: #f5f5f4;
+  border: 1px solid #e7e5e4;
+  border-radius: 5px;
+  padding: 0.08em 0.35em;
+  color: #9a3412;
+}
+
+.genie-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.65em 0;
+  font-size: 0.82rem;
+}
+
+.genie-prose th,
+.genie-prose td {
+  border-bottom: 1px solid #e7e5e4;
+  padding: 0.4em 0.55em;
+  text-align: left;
+}
+
+.genie-prose th {
+  font-weight: 600;
+  color: #57534e;
+  background: #fafaf9;
+}
+
+.genie-prose blockquote {
+  border-left: 3px solid #fc8019;
+  padding-left: 0.75em;
+  color: #57534e;
+  margin: 0.5em 0;
+}
