@@ -138,6 +138,17 @@ function buildHistorySteps(
   return steps;
 }
 
+function isTransientGeminiError(err: unknown): boolean {
+  const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  // Never retry hard daily quota exhaustion — fail fast instead of burning latency/quota
+  if (/per day|daily quota|free tier/i.test(msg)) {
+    return false;
+  }
+  return /unusable|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|429|rate limit|RESOURCE_EXHAUSTED|500|502|503|504|overloaded|unavailable/i.test(
+    msg,
+  );
+}
+
 function createGeminiInteractionRunner(apiKey: string): InteractionRunner {
   const ai = new GoogleGenAI({ apiKey });
 
@@ -150,91 +161,111 @@ function createGeminiInteractionRunner(apiKey: string): InteractionRunner {
     previousInteractionId,
     onTextDelta,
   }) => {
-    const stream = await ai.interactions.create({
-      model,
-      system_instruction: systemInstruction,
-      input,
-      ...(previousInteractionId ? { previous_interaction_id: previousInteractionId } : {}),
-      tools: tools as unknown as Interactions.Tool[],
-      generation_config: {
-        thinking_level: thinkingLevel as Interactions.ThinkingLevel,
-      },
-      stream: true,
-    });
+    const maxAttempts = 3;
+    let lastError: unknown;
 
-    let interactionId: string | undefined;
-    let completedSteps: Interactions.Step[] = [];
-    const streamedSteps = new Map<number, Interactions.Step>();
-    let accumulatedText = "";
-    let usage: Partial<TokenUsage> = {};
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let emittedText = false;
+      try {
+        const stream = await ai.interactions.create({
+          model,
+          system_instruction: systemInstruction,
+          input,
+          ...(previousInteractionId ? { previous_interaction_id: previousInteractionId } : {}),
+          tools: tools as unknown as Interactions.Tool[],
+          generation_config: {
+            thinking_level: thinkingLevel as Interactions.ThinkingLevel,
+          },
+          stream: true,
+        });
 
-    for await (const event of stream) {
-      if (event.event_type === "interaction.created") {
-        const created = event.interaction as { id?: string } | undefined;
-        if (created?.id) interactionId = created.id;
-      } else if (event.event_type === "step.start") {
-        streamedSteps.set(event.index, event.step);
-        if (event.step.type === "model_output" && Array.isArray(event.step.content)) {
-          for (const part of event.step.content) {
-            if (part.type === "text" && part.text) {
-              accumulatedText += part.text;
-              onTextDelta(part.text);
+        let interactionId: string | undefined;
+        let completedSteps: Interactions.Step[] = [];
+        const streamedSteps = new Map<number, Interactions.Step>();
+        let accumulatedText = "";
+        let usage: Partial<TokenUsage> = {};
+
+        for await (const event of stream) {
+          if (event.event_type === "interaction.created") {
+            const created = event.interaction as { id?: string } | undefined;
+            if (created?.id) interactionId = created.id;
+          } else if (event.event_type === "step.start") {
+            streamedSteps.set(event.index, event.step);
+            if (event.step.type === "model_output" && Array.isArray(event.step.content)) {
+              for (const part of event.step.content) {
+                if (part.type === "text" && part.text) {
+                  accumulatedText += part.text;
+                  emittedText = true;
+                  onTextDelta(part.text);
+                }
+              }
+            }
+          } else if (event.event_type === "step.delta") {
+            const delta = event.delta as {
+              type?: string;
+              text?: string;
+              signature?: string;
+            } | undefined;
+            if (delta?.type === "text" && typeof delta.text === "string" && delta.text.length > 0) {
+              accumulatedText += delta.text;
+              emittedText = true;
+              onTextDelta(delta.text);
+            } else if (delta?.type === "thought_signature" && typeof delta.signature === "string") {
+              const existing = streamedSteps.get(event.index) as { type?: string; signature?: string } | undefined;
+              if (existing) {
+                existing.signature = `${existing.signature ?? ""}${delta.signature}`;
+              }
+            }
+          } else if (event.event_type === "interaction.completed") {
+            const interaction = event.interaction as {
+              id?: string;
+              steps?: Interactions.Step[];
+              usage?: unknown;
+            } | undefined;
+            if (interaction?.id) interactionId = interaction.id;
+            if (interaction?.steps && Array.isArray(interaction.steps) && interaction.steps.length > 0) {
+              completedSteps = interaction.steps;
+            }
+            if (interaction?.usage) {
+              usage = extractUsage(interaction.usage);
             }
           }
         }
-      } else if (event.event_type === "step.delta") {
-        const delta = event.delta as {
-          type?: string;
-          text?: string;
-          signature?: string;
-        } | undefined;
-        if (delta?.type === "text" && typeof delta.text === "string" && delta.text.length > 0) {
-          accumulatedText += delta.text;
-          onTextDelta(delta.text);
-        } else if (delta?.type === "thought_signature" && typeof delta.signature === "string") {
-          const existing = streamedSteps.get(event.index) as { type?: string; signature?: string } | undefined;
-          if (existing) {
-            existing.signature = `${existing.signature ?? ""}${delta.signature}`;
-          }
-        }
-      } else if (event.event_type === "interaction.completed") {
-        const interaction = event.interaction as {
-          id?: string;
-          steps?: Interactions.Step[];
-          usage?: unknown;
-        } | undefined;
-        if (interaction?.id) interactionId = interaction.id;
-        if (interaction?.steps && Array.isArray(interaction.steps) && interaction.steps.length > 0) {
-          completedSteps = interaction.steps;
-        }
-        if (interaction?.usage) {
-          usage = extractUsage(interaction.usage);
-        }
-      }
-    }
 
-    const steps =
-      completedSteps.length > 0
-        ? completedSteps
-        : Array.from(streamedSteps.entries())
-            .sort(([a], [b]) => a - b)
-            .map(([, step]) => step);
+        const steps =
+          completedSteps.length > 0
+            ? completedSteps
+            : Array.from(streamedSteps.entries())
+                .sort(([a], [b]) => a - b)
+                .map(([, step]) => step);
 
-    // Fallback text extraction if completed steps had text that wasn't emitted via delta
-    if (!accumulatedText) {
-      for (const s of steps) {
-        if (s.type === "model_output" && Array.isArray(s.content)) {
-          for (const p of s.content) {
-            if (p.type === "text" && typeof p.text === "string") {
-              accumulatedText += p.text;
-              onTextDelta(p.text);
+        // Fallback text extraction if completed steps had text that wasn't emitted via delta
+        if (!accumulatedText) {
+          for (const s of steps) {
+            if (s.type === "model_output" && Array.isArray(s.content)) {
+              for (const p of s.content) {
+                if (p.type === "text" && typeof p.text === "string") {
+                  accumulatedText += p.text;
+                  onTextDelta(p.text);
+                }
+              }
             }
           }
         }
+
+        return { interactionId, steps, text: accumulatedText, usage };
+      } catch (err) {
+        lastError = err;
+        if (attempt < maxAttempts && !emittedText && isTransientGeminiError(err)) {
+          const backoffMs = 800 * attempt;
+          await new Promise((resolve) => setTimeout(resolve, backoffMs));
+          continue;
+        }
+        throw err;
       }
     }
 
-    return { interactionId, steps, text: accumulatedText, usage };
+    throw lastError;
   };
 }
 

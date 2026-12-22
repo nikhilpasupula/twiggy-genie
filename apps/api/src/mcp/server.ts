@@ -26,7 +26,7 @@ import {
 
 function okResult(payload: unknown) {
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
+    content: [{ type: "text" as const, text: JSON.stringify(payload) }],
   };
 }
 
@@ -34,7 +34,7 @@ function errorResult(err: unknown) {
   if (err instanceof AppError) {
     return {
       isError: true,
-      content: [{ type: "text" as const, text: JSON.stringify(err.toJSON(), null, 2) }],
+      content: [{ type: "text" as const, text: JSON.stringify(err.toJSON()) }],
     };
   }
   const message = err instanceof Error ? err.message : "Unexpected internal server error.";
@@ -43,7 +43,7 @@ function errorResult(err: unknown) {
     content: [
       {
         type: "text" as const,
-        text: JSON.stringify({ error: { code: "INTERNAL_ERROR", message } }, null, 2),
+        text: JSON.stringify({ error: { code: "INTERNAL_ERROR", message } }),
       },
     ],
   };
