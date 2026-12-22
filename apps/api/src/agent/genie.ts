@@ -67,6 +67,143 @@ function extractUsage(raw: unknown): Partial<TokenUsage> {
   };
 }
 
+function compactToolResultForLlm(
+  toolName: string,
+  parsedOutput: unknown,
+  rawText: string,
+  isError: boolean,
+): string {
+  if (isError || !parsedOutput || typeof parsedOutput !== "object") {
+    return rawText || JSON.stringify(parsedOutput);
+  }
+
+  if (toolName === "search_restaurants") {
+    const data = parsedOutput as {
+      city_used?: string;
+      total_found?: number;
+      safety_filtered_note?: string;
+      restaurants?: Array<{
+        id: string;
+        name: string;
+        cuisine: string;
+        is_open: boolean;
+        rating: number;
+        eta_range_minutes?: [number, number];
+        matching_dish_count?: number;
+        security_flags?: string[];
+        description_safe?: string;
+        sample_safe_dishes?: Array<{
+          id: string;
+          name: string;
+          price: number;
+          veg_type: string;
+          jain_friendly: boolean;
+          spice_level: number;
+          eta_minutes: number;
+          allergens: string[];
+        }>;
+      }>;
+    };
+
+    const restaurants = (data.restaurants ?? []).slice(0, 6).map((r) => ({
+      id: r.id,
+      name: r.name,
+      cuisine: r.cuisine,
+      is_open: r.is_open,
+      rating: r.rating,
+      eta_range: r.eta_range_minutes,
+      matches: r.matching_dish_count,
+      ...(r.security_flags && r.security_flags.length > 0
+        ? { security_flags: r.security_flags, description_safe: r.description_safe }
+        : {}),
+      dishes: (r.sample_safe_dishes ?? []).slice(0, 4).map((d) => ({
+        id: d.id,
+        name: d.name,
+        price: d.price,
+        veg_type: d.veg_type,
+        jain: d.jain_friendly,
+        spice: d.spice_level,
+        eta: d.eta_minutes,
+        ...(d.allergens.length > 0 ? { allergens: d.allergens } : {}),
+      })),
+    }));
+
+    return JSON.stringify({
+      city: data.city_used,
+      total_found: data.total_found,
+      ...(data.safety_filtered_note ? { note: data.safety_filtered_note } : {}),
+      restaurants,
+    });
+  }
+
+  if (toolName === "get_menu") {
+    const data = parsedOutput as {
+      restaurant?: {
+        id: string;
+        name: string;
+        city: string;
+        cuisine: string;
+        is_open: boolean;
+        rating: number;
+        security_flags?: string[];
+        description_safe?: string;
+      };
+      warnings?: string[];
+      dishes?: Array<{
+        id: string;
+        name: string;
+        veg_type: string;
+        jain_friendly: boolean;
+        spice_level: number;
+        allergens: string[];
+        price: number;
+        eta_minutes: number;
+        safe_for_user: boolean;
+        blocked_reasons: string[];
+      }>;
+    };
+
+    const allDishes = data.dishes ?? [];
+    const safeDishes = allDishes.filter((d) => d.safe_for_user);
+    const selected = safeDishes.length > 0 ? safeDishes.slice(0, 8) : allDishes.slice(0, 6);
+    const rest = data.restaurant;
+
+    return JSON.stringify({
+      restaurant: rest
+        ? {
+            id: rest.id,
+            name: rest.name,
+            city: rest.city,
+            cuisine: rest.cuisine,
+            is_open: rest.is_open,
+            rating: rest.rating,
+            ...(rest.security_flags && rest.security_flags.length > 0
+              ? { security_flags: rest.security_flags, description_safe: rest.description_safe }
+              : {}),
+          }
+        : undefined,
+      ...(data.warnings && data.warnings.length > 0 ? { warnings: data.warnings } : {}),
+      dishes: selected.map((d) => ({
+        id: d.id,
+        name: d.name,
+        price: d.price,
+        veg_type: d.veg_type,
+        jain: d.jain_friendly,
+        spice: d.spice_level,
+        eta: d.eta_minutes,
+        safe: d.safe_for_user,
+        ...(d.allergens.length > 0 ? { allergens: d.allergens } : {}),
+        ...(d.blocked_reasons.length > 0 ? { blocked: d.blocked_reasons } : {}),
+      })),
+      total_dishes: allDishes.length,
+      safe_count: safeDishes.length,
+      ...(allDishes.length > selected.length ? { omitted: allDishes.length - selected.length } : {}),
+    });
+  }
+
+  return rawText || JSON.stringify(parsedOutput);
+}
+
 function buildCompactContextSummary(
   traces: ToolTraceEntry[],
   preview: PreviewOrderResponse | null,
@@ -491,7 +628,7 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
           call_id: callId,
           name: toolName,
           is_error: trace.is_error,
-          result: rawText || JSON.stringify(parsedOutput),
+          result: compactToolResultForLlm(toolName, parsedOutput, rawText, trace.is_error),
         };
         conversationSteps.push(fnResultStep);
         roundResults.push(fnResultStep);

@@ -80,7 +80,7 @@ Key environment variables:
 | `JWT_EXPIRES_IN` | `24h` | Bearer JWT expiration |
 | `GEMINI_API_KEY` | *(required for chat/eval)* | Google Gemini API key for live `gemini-helium` |
 | `GEMINI_MODEL` | `gemini-helium` | Active Genie model |
-| `GEMINI_THINKING_LEVEL` | `medium` | Thinking level (`minimal` / `low` / `medium` / `high`) |
+| `GEMINI_THINKING_LEVEL` | `low` | Thinking level (`minimal` / `low` / `medium` / `high`) |
 | `SIM_STAGE_SECONDS` | `10` | Seconds per order lifecycle stage in the simulator |
 | `ENFORCE_OPEN_HOURS` | `false` | When `false`, `is_open` is the authoritative open/closed flag |
 | `PREVIEW_TTL_SECONDS` | `300` | Expiration window for `confirmation_id` (5 minutes) |

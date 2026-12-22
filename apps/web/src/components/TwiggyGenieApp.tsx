@@ -46,7 +46,7 @@ const TOKEN_STORAGE_KEY = "twiggy_genie_jwt";
 export function TwiggyGenieApp() {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [modelLabel, setModelLabel] = useState("gemini-helium · medium");
+  const [modelLabel, setModelLabel] = useState("gemini-helium · low");
   const [authOpen, setAuthOpen] = useState(false);
   const [switchingProfile, setSwitchingProfile] = useState(false);
 

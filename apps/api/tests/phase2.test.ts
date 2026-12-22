@@ -109,7 +109,7 @@ describe("Seeding, schema invariants & health", () => {
     expect(summary.flaggedRestaurants).toEqual([...INJECTION_RESTAURANT_IDS].sort());
   });
 
-  it("exposes /api/health with exact counts and gemini-helium medium runtime config", async () => {
+  it("exposes /api/health with exact counts and gemini-helium low runtime config", async () => {
     const res = await fetch(`${baseUrl}/api/health`);
     expect(res.status).toBe(200);
     const json = (await res.json()) as {
@@ -120,7 +120,7 @@ describe("Seeding, schema invariants & health", () => {
     expect(json.status).toBe("ok");
     expect(json.counts).toEqual({ restaurants: 120, dishes: 3000, flagged_injections: 8 });
     expect(json.genie_runtime.model).toBe("gemini-helium");
-    expect(json.genie_runtime.thinking_level).toBe("medium");
+    expect(json.genie_runtime.thinking_level).toBe("low");
   });
 
   it("handles overnight open_hours windows like 18:00-02:00", () => {

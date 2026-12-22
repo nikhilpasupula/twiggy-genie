@@ -31,7 +31,7 @@ export const config = {
   // Gemini Genie runtime configuration (Phase 4)
   geminiApiKey: process.env.GEMINI_API_KEY ?? "",
   geminiModel: process.env.GEMINI_MODEL ?? "gemini-helium",
-  geminiThinkingLevel: (process.env.GEMINI_THINKING_LEVEL ?? "medium") as
+  geminiThinkingLevel: (process.env.GEMINI_THINKING_LEVEL ?? "low") as
     | "minimal"
     | "low"
     | "medium"
