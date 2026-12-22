@@ -1,5 +1,7 @@
 "use client";
 
+import { useId } from "react";
+
 export type FoodVisualKey =
   | "biryani"
   | "north-indian"
@@ -15,19 +17,20 @@ export type FoodVisualKey =
 export const CATEGORY_PILLS: Array<{
   id: string;
   label: string;
+  subtitle: string;
   visual: FoodVisualKey;
   cuisine?: string;
   query?: string;
 }> = [
-  { id: "biryani", label: "Biryani", visual: "biryani", cuisine: "Biryani" },
-  { id: "north-indian", label: "North Indian", visual: "north-indian", cuisine: "North Indian" },
-  { id: "south-indian", label: "South Indian", visual: "south-indian", cuisine: "South Indian" },
-  { id: "chinese", label: "Chinese", visual: "chinese", cuisine: "Chinese" },
-  { id: "desserts", label: "Desserts", visual: "desserts", cuisine: "Desserts" },
-  { id: "chaat", label: "Chaat", visual: "chaat", cuisine: "Street Food" },
-  { id: "healthy", label: "Healthy", visual: "healthy", cuisine: "Healthy" },
-  { id: "seafood", label: "Seafood", visual: "seafood", cuisine: "Seafood" },
-  { id: "beverages", label: "Beverages", visual: "beverages", query: "lassi" },
+  { id: "biryani", label: "Biryani", subtitle: "Dum & fragrant", visual: "biryani", cuisine: "Biryani" },
+  { id: "north-indian", label: "North Indian", subtitle: "Rich curries", visual: "north-indian", cuisine: "North Indian" },
+  { id: "south-indian", label: "South Indian", subtitle: "Crisp & light", visual: "south-indian", cuisine: "South Indian" },
+  { id: "chinese", label: "Chinese", subtitle: "Wok tossed", visual: "chinese", cuisine: "Chinese" },
+  { id: "desserts", label: "Desserts", subtitle: "Sweet treats", visual: "desserts", cuisine: "Desserts" },
+  { id: "chaat", label: "Chaat", subtitle: "Tangy street", visual: "chaat", cuisine: "Street Food" },
+  { id: "healthy", label: "Healthy", subtitle: "Clean bowls", visual: "healthy", cuisine: "Healthy" },
+  { id: "seafood", label: "Seafood", subtitle: "Coastal spice", visual: "seafood", cuisine: "Seafood" },
+  { id: "beverages", label: "Beverages", subtitle: "Chai & lassi", visual: "beverages", query: "lassi" },
 ];
 
 export function resolveFoodVisual(
@@ -67,267 +70,404 @@ export function resolveFoodVisual(
 
 const VISUAL_THEMES: Record<
   FoodVisualKey,
-  { from: string; to: string; accent: string; ring: string; tag: string }
+  { from: string; mid: string; to: string; accent: string; ring: string; tag: string; tableTint: string }
 > = {
-  biryani: { from: "#FEF3C7", to: "#FDBA74", accent: "#C2410C", ring: "#F59E0B", tag: "Royal Dum" },
-  "north-indian": { from: "#FFEDD5", to: "#FCA5A5", accent: "#9A3412", ring: "#F97316", tag: "Rich Curry" },
-  "south-indian": { from: "#ECFDF5", to: "#FDE68A", accent: "#15803D", ring: "#16A34A", tag: "Crispy Fresh" },
-  chinese: { from: "#FEE2E2", to: "#FDBA74", accent: "#B91C1C", ring: "#EA580C", tag: "Wok Tossed" },
-  desserts: { from: "#FCE7F3", to: "#FDE68A", accent: "#9D174D", ring: "#EC4899", tag: "Sweet Treat" },
-  chaat: { from: "#FEF9C3", to: "#FED7AA", accent: "#B45309", ring: "#F97316", tag: "Tangy Street" },
-  healthy: { from: "#DCFCE7", to: "#BAE6FD", accent: "#166534", ring: "#16A34A", tag: "Light & Clean" },
-  seafood: { from: "#E0F2FE", to: "#FED7AA", accent: "#0369A1", ring: "#0EA5E9", tag: "Coastal Spice" },
-  beverages: { from: "#FFEDD5", to: "#E9D5FF", accent: "#7E22CE", ring: "#F97316", tag: "Chilled Sip" },
-  default: { from: "#FFF7ED", to: "#FED7AA", accent: "#C2410C", ring: "#F97316", tag: "Chef Special" },
+  biryani: {
+    from: "#FFFBEB",
+    mid: "#FDE68A",
+    to: "#F59E0B",
+    accent: "#9A3412",
+    ring: "#EA580C",
+    tag: "Royal Dum",
+    tableTint: "rgba(146, 64, 14, 0.14)",
+  },
+  "north-indian": {
+    from: "#FFF7ED",
+    mid: "#FED7AA",
+    to: "#FB923C",
+    accent: "#9A3412",
+    ring: "#EA580C",
+    tag: "Rich Curry",
+    tableTint: "rgba(154, 52, 18, 0.12)",
+  },
+  "south-indian": {
+    from: "#F0FDF4",
+    mid: "#DCFCE7",
+    to: "#FDE68A",
+    accent: "#166534",
+    ring: "#16A34A",
+    tag: "Crispy Fresh",
+    tableTint: "rgba(22, 101, 52, 0.11)",
+  },
+  chinese: {
+    from: "#FEF2F2",
+    mid: "#FECACA",
+    to: "#FDBA74",
+    accent: "#991B1B",
+    ring: "#DC2626",
+    tag: "Wok Tossed",
+    tableTint: "rgba(153, 27, 27, 0.12)",
+  },
+  desserts: {
+    from: "#FDF2F8",
+    mid: "#FBCFE8",
+    to: "#FDE68A",
+    accent: "#9D174D",
+    ring: "#EC4899",
+    tag: "Sweet Treat",
+    tableTint: "rgba(157, 23, 77, 0.1)",
+  },
+  chaat: {
+    from: "#FEFCE8",
+    mid: "#FEF08A",
+    to: "#FDBA74",
+    accent: "#92400E",
+    ring: "#F97316",
+    tag: "Tangy Street",
+    tableTint: "rgba(180, 83, 9, 0.12)",
+  },
+  healthy: {
+    from: "#ECFDF5",
+    mid: "#BBF7D0",
+    to: "#BAE6FD",
+    accent: "#166534",
+    ring: "#16A34A",
+    tag: "Light & Clean",
+    tableTint: "rgba(21, 128, 61, 0.1)",
+  },
+  seafood: {
+    from: "#F0F9FF",
+    mid: "#BAE6FD",
+    to: "#FED7AA",
+    accent: "#075985",
+    ring: "#0EA5E9",
+    tag: "Coastal Spice",
+    tableTint: "rgba(7, 89, 133, 0.11)",
+  },
+  beverages: {
+    from: "#FFF7ED",
+    mid: "#FED7AA",
+    to: "#E9D5FF",
+    accent: "#7E22CE",
+    ring: "#F97316",
+    tag: "Chilled Sip",
+    tableTint: "rgba(126, 34, 206, 0.1)",
+  },
+  default: {
+    from: "#FFF7ED",
+    mid: "#FFEDD5",
+    to: "#FDBA74",
+    accent: "#C2410C",
+    ring: "#F97316",
+    tag: "Chef Special",
+    tableTint: "rgba(194, 65, 12, 0.1)",
+  },
 };
 
-function FoodDishArtwork({ visual }: { visual: FoodVisualKey }) {
+function FoodDishArtwork({ visual, uid }: { visual: FoodVisualKey; uid: string }) {
   switch (visual) {
     case "biryani":
       return (
-        <svg viewBox="0 0 180 120" className="w-full h-full" aria-hidden="true">
+        <svg viewBox="0 0 200 130" className="w-full h-full drop-shadow-sm" aria-hidden="true">
           <defs>
-            <radialGradient id="b-glow" cx="50%" cy="48%" r="55%">
-              <stop offset="0%" stopColor="#FFF7ED" stopOpacity="0.95" />
+            <radialGradient id={`${uid}-glow`} cx="50%" cy="46%" r="54%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
               <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
             </radialGradient>
-            <linearGradient id="b-pot" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#B45309" />
-              <stop offset="100%" stopColor="#7C2D12" />
+            <linearGradient id={`${uid}-pot`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#C2410C" />
+              <stop offset="50%" stopColor="#9A3412" />
+              <stop offset="100%" stopColor="#6C230C" />
+            </linearGradient>
+            <linearGradient id={`${uid}-rim`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#FDBA74" />
+              <stop offset="100%" stopColor="#C2410C" />
             </linearGradient>
           </defs>
-          <circle cx="90" cy="62" r="52" fill="url(#b-glow)" />
-          {/* Steam curls */}
-          <path d="M72 28 C68 20, 76 16, 72 9" fill="none" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" opacity="0.8" />
-          <path d="M90 25 C86 16, 94 12, 90 5" fill="none" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" opacity="0.9" />
-          <path d="M108 29 C104 21, 112 17, 108 11" fill="none" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" opacity="0.75" />
+          <circle cx="100" cy="64" r="56" fill={`url(#${uid}-glow)`} />
+          {/* Ceramic coaster */}
+          <ellipse cx="100" cy="105" rx="64" ry="12" fill="#451A03" opacity="0.16" />
+          {/* Steam wisps */}
+          <path d="M80 30 C76 21, 84 16, 80 8" fill="none" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" opacity="0.85" />
+          <path d="M100 26 C95 16, 105 11, 100 3" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" opacity="0.92" />
+          <path d="M120 31 C116 22, 124 17, 120 10" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" opacity="0.78" />
           {/* Handi body */}
-          <ellipse cx="90" cy="96" rx="42" ry="9" fill="#451A03" opacity="0.18" />
-          <path d="M44 58 C44 88, 60 98, 90 98 C120 98, 136 88, 136 58 Z" fill="url(#b-pot)" />
-          <ellipse cx="90" cy="57" rx="46" ry="15" fill="#9A3412" />
-          {/* Fluffy saffron rice */}
-          <ellipse cx="90" cy="55" rx="41" ry="12" fill="#FEF3C7" />
-          <ellipse cx="78" cy="52" rx="18" ry="6" fill="#FDE68A" />
-          <ellipse cx="104" cy="54" rx="14" ry="5" fill="#F59E0B" opacity="0.55" />
-          <ellipse cx="89" cy="57" rx="12" ry="4" fill="#FB923C" opacity="0.65" />
-          {/* Rice grains & caramelized onions */}
-          <rect x="66" y="51" width="7" height="2.4" rx="1.2" transform="rotate(-14 66 51)" fill="#FFFFFF" />
-          <rect x="82" y="48" width="7" height="2.4" rx="1.2" transform="rotate(10 82 48)" fill="#F97316" />
-          <rect x="96" y="50" width="8" height="2.4" rx="1.2" transform="rotate(-8 96 50)" fill="#FFFFFF" />
-          <rect x="108" y="54" width="7" height="2.4" rx="1.2" transform="rotate(18 108 54)" fill="#FDE047" />
-          <path d="M74 58 Q80 54 85 59" fill="none" stroke="#92400E" strokeWidth="2" strokeLinecap="round" />
-          <path d="M98 58 Q104 54 110 59" fill="none" stroke="#78350F" strokeWidth="2" strokeLinecap="round" />
-          {/* Mint sprig */}
-          <ellipse cx="88" cy="46" rx="7" ry="3.2" transform="rotate(-24 88 46)" fill="#16A34A" />
-          <ellipse cx="95" cy="47" rx="6.5" ry="3" transform="rotate(22 95 47)" fill="#22C55E" />
-          {/* Copper rim highlight */}
-          <path d="M52 72 Q90 82 128 72" fill="none" stroke="#FDBA74" strokeWidth="2" opacity="0.45" />
+          <path d="M48 61 C48 94, 67 107, 100 107 C133 107, 152 94, 152 61 Z" fill={`url(#${uid}-pot)`} />
+          <path d="M52 74 Q100 88 148 74" fill="none" stroke={`url(#${uid}-rim)`} strokeWidth="2.5" opacity="0.55" />
+          <ellipse cx="55" cy="70" rx="6" ry="10" fill="#EA580C" opacity="0.32" />
+          {/* Rim */}
+          <ellipse cx="100" cy="60" rx="52" ry="17" fill="#7C2D12" />
+          <ellipse cx="100" cy="58" rx="48" ry="14" fill="#FEF3C7" />
+          {/* Layered saffron basmati */}
+          <ellipse cx="85" cy="55" rx="22" ry="7" fill="#FDE68A" />
+          <ellipse cx="116" cy="57" rx="18" ry="6" fill="#F59E0B" opacity="0.58" />
+          <ellipse cx="100" cy="60" rx="16" ry="5" fill="#FB923C" opacity="0.65" />
+          {/* Grains */}
+          <rect x="70" y="54" width="8" height="2.6" rx="1.3" transform="rotate(-14 70 54)" fill="#FFFFFF" />
+          <rect x="88" y="51" width="8" height="2.6" rx="1.3" transform="rotate(11 88 51)" fill="#F97316" />
+          <rect x="104" y="52" width="9" height="2.6" rx="1.3" transform="rotate(-8 104 52)" fill="#FFFFFF" />
+          <rect x="119" y="57" width="8" height="2.6" rx="1.3" transform="rotate(17 119 57)" fill="#FDE047" />
+          <rect x="80" y="61" width="7" height="2.4" rx="1.2" transform="rotate(20 80 61)" fill="#FFFBEB" />
+          {/* Caramelized birista onions */}
+          <path d="M77 61 Q84 55 91 62" fill="none" stroke="#92400E" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M107 62 Q115 55 123 61" fill="none" stroke="#78350F" strokeWidth="2.4" strokeLinecap="round" />
+          {/* Egg slice & mint garnish */}
+          <ellipse cx="122" cy="52" rx="9" ry="5" transform="rotate(14 122 52)" fill="#FFFFFF" />
+          <circle cx="122" cy="52" r="2.8" fill="#F59E0B" />
+          <ellipse cx="94" cy="48" rx="8.5" ry="3.8" transform="rotate(-24 94 48)" fill="#16A34A" />
+          <ellipse cx="103" cy="49" rx="7.5" ry="3.4" transform="rotate(22 103 49)" fill="#22C55E" />
+          <circle cx="88" cy="58" r="2.2" fill="#DC2626" opacity="0.85" />
+          {/* Raita katori */}
+          <circle cx="163" cy="95" r="15" fill="#F5F5F4" stroke="#E7E5E4" strokeWidth="1.5" />
+          <circle cx="163" cy="94" r="11.5" fill="#FFFBEB" />
+          <circle cx="161" cy="92" r="2" fill="#16A34A" />
+          <circle cx="167" cy="96" r="1.4" fill="#DC2626" />
         </svg>
       );
     case "north-indian":
       return (
-        <svg viewBox="0 0 180 120" className="w-full h-full" aria-hidden="true">
+        <svg viewBox="0 0 200 130" className="w-full h-full drop-shadow-sm" aria-hidden="true">
           <defs>
-            <linearGradient id="ni-curry" x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient id={`${uid}-curry`} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#FB923C" />
-              <stop offset="100%" stopColor="#EA580C" />
+              <stop offset="55%" stopColor="#F97316" />
+              <stop offset="100%" stopColor="#C2410C" />
+            </linearGradient>
+            <linearGradient id={`${uid}-naan`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FEF3C7" />
+              <stop offset="100%" stopColor="#F59E0B" />
             </linearGradient>
           </defs>
-          {/* Naan bread behind */}
-          <ellipse cx="122" cy="54" rx="34" ry="22" transform="rotate(-22 122 54)" fill="#FDE68A" stroke="#D97706" strokeWidth="1.5" />
-          <ellipse cx="114" cy="48" rx="6" ry="3.5" transform="rotate(-15 114 48)" fill="#B45309" opacity="0.45" />
-          <ellipse cx="131" cy="54" rx="7" ry="4" transform="rotate(10 131 54)" fill="#92400E" opacity="0.35" />
-          <ellipse cx="121" cy="60" rx="5" ry="3" fill="#B45309" opacity="0.35" />
-          {/* Kadai shadow & bowl */}
-          <ellipse cx="78" cy="94" rx="44" ry="9" fill="#451A03" opacity="0.16" />
-          <path d="M32 58 C32 88, 50 96, 78 96 C106 96, 124 88, 124 58 Z" fill="#44403C" />
-          {/* Handles */}
-          <path d="M32 62 C20 56, 20 70, 34 72" fill="none" stroke="#292524" strokeWidth="4" strokeLinecap="round" />
-          <path d="M124 62 C136 56, 136 70, 122 72" fill="none" stroke="#292524" strokeWidth="4" strokeLinecap="round" />
-          {/* Curry surface */}
-          <ellipse cx="78" cy="57" rx="42" ry="14" fill="#57534E" />
-          <ellipse cx="78" cy="57" rx="38" ry="11.5" fill="url(#ni-curry)" />
+          {/* Garlic Butter Naan */}
+          <ellipse cx="136" cy="56" rx="40" ry="26" transform="rotate(-22 136 56)" fill={`url(#${uid}-naan)`} stroke="#D97706" strokeWidth="1.5" />
+          <ellipse cx="126" cy="48" rx="7" ry="4" transform="rotate(-14 126 48)" fill="#92400E" opacity="0.4" />
+          <ellipse cx="147" cy="56" rx="8" ry="4.5" transform="rotate(10 147 56)" fill="#92400E" opacity="0.32" />
+          <circle cx="138" cy="44" r="2.2" fill="#16A34A" />
+          <circle cx="142" cy="64" r="2" fill="#16A34A" />
+          {/* Shadow */}
+          <ellipse cx="86" cy="103" rx="50" ry="11" fill="#451A03" opacity="0.16" />
+          {/* Kadai */}
+          <path d="M36 62 C36 95, 56 105, 86 105 C116 105, 136 95, 136 62 Z" fill="#292524" />
+          <path d="M36 66 C21 59, 21 75, 38 77" fill="none" stroke="#1C1917" strokeWidth="4.5" strokeLinecap="round" />
+          <path d="M136 66 C151 59, 151 75, 134 77" fill="none" stroke="#1C1917" strokeWidth="4.5" strokeLinecap="round" />
+          <ellipse cx="86" cy="61" rx="49" ry="16" fill="#44403C" />
+          <ellipse cx="86" cy="60" rx="44" ry="13.5" fill={`url(#${uid}-curry)`} />
           {/* Cream swirl */}
-          <path d="M58 57 C66 49, 89 49, 97 56 C103 62, 74 66, 67 59 C63 55, 76 53, 84 56" fill="none" stroke="#FFFBEB" strokeWidth="2.8" strokeLinecap="round" opacity="0.92" />
-          {/* Paneer cubes */}
-          <rect x="64" y="51" width="11" height="8" rx="2.5" transform="rotate(-8 64 51)" fill="#FEF3C7" stroke="#FDE68A" strokeWidth="1" />
-          <rect x="82" y="52" width="10" height="8" rx="2.5" transform="rotate(11 82 52)" fill="#FFFBEB" stroke="#FDE68A" strokeWidth="1" />
-          <rect x="73" y="58" width="10" height="7" rx="2" transform="rotate(-4 73 58)" fill="#FEF3C7" />
-          {/* Cilantro garnish */}
-          <circle cx="77" cy="49" r="3" fill="#16A34A" />
-          <circle cx="82" cy="50" r="2.5" fill="#22C55E" />
-          <circle cx="62" cy="58" r="2.2" fill="#16A34A" />
+          <path d="M62 60 C72 50, 99 50, 108 59 C115 66, 82 71, 73 63 C68 58, 84 55, 93 59" fill="none" stroke="#FFFBEB" strokeWidth="3.2" strokeLinecap="round" opacity="0.94" />
+          {/* Paneer tikka cubes */}
+          <rect x="69" y="53" width="13" height="9.5" rx="3" transform="rotate(-9 69 53)" fill="#FEF3C7" stroke="#FDE68A" strokeWidth="1" />
+          <rect x="91" y="54" width="12" height="9" rx="3" transform="rotate(11 91 54)" fill="#FFFBEB" stroke="#FDE68A" strokeWidth="1" />
+          <rect x="81" y="62" width="11" height="8" rx="2.5" transform="rotate(-4 81 62)" fill="#FEF3C7" />
+          {/* Coriander & butter pat */}
+          <circle cx="86" cy="51" r="3.4" fill="#16A34A" />
+          <circle cx="92" cy="52" r="2.6" fill="#22C55E" />
+          <circle cx="67" cy="62" r="2.6" fill="#16A34A" />
+          <rect x="97" y="63" width="7" height="5" rx="1.5" fill="#FDE047" opacity="0.9" />
         </svg>
       );
     case "south-indian":
       return (
-        <svg viewBox="0 0 180 120" className="w-full h-full" aria-hidden="true">
-          {/* Banana leaf backdrop */}
-          <ellipse cx="90" cy="70" rx="68" ry="30" fill="#16A34A" opacity="0.92" />
-          <path d="M24 70 L156 70" stroke="#86EFAC" strokeWidth="1.8" opacity="0.55" />
-          {/* Rolled golden masala dosa */}
-          <path d="M36 72 C46 42, 128 38, 146 66 C132 76, 56 80, 36 72 Z" fill="#F59E0B" />
-          <path d="M40 70 C54 47, 122 44, 140 64" fill="none" stroke="#FDE68A" strokeWidth="4" opacity="0.85" />
-          <path d="M56 64 C78 52, 108 52, 124 62" fill="none" stroke="#B45309" strokeWidth="2.5" strokeDasharray="4 4" opacity="0.55" />
-          <ellipse cx="143" cy="66" rx="6" ry="8" fill="#D97706" />
-          {/* Sambar katori */}
-          <circle cx="58" cy="84" r="14" fill="#E7E5E4" />
-          <circle cx="58" cy="84" r="11" fill="#EA580C" />
-          <circle cx="55" cy="82" r="2" fill="#FEF08A" />
-          <circle cx="62" cy="86" r="1.8" fill="#16A34A" />
-          {/* Coconut chutney katori */}
-          <circle cx="92" cy="88" r="13" fill="#E7E5E4" />
-          <circle cx="92" cy="88" r="10" fill="#F8FAFC" />
-          <circle cx="91" cy="87" r="1.6" fill="#1C1917" opacity="0.5" />
-          <circle cx="95" cy="90" r="1.4" fill="#16A34A" />
-          {/* Tomato chutney katori */}
-          <circle cx="124" cy="84" r="12" fill="#E7E5E4" />
-          <circle cx="124" cy="84" r="9.5" fill="#DC2626" />
-          <circle cx="122" cy="82" r="1.5" fill="#FDE047" />
+        <svg viewBox="0 0 200 130" className="w-full h-full drop-shadow-sm" aria-hidden="true">
+          <defs>
+            <linearGradient id={`${uid}-leaf`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#22C55E" />
+              <stop offset="100%" stopColor="#15803D" />
+            </linearGradient>
+            <linearGradient id={`${uid}-dosa`} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#D97706" />
+              <stop offset="45%" stopColor="#FBBF24" />
+              <stop offset="100%" stopColor="#B45309" />
+            </linearGradient>
+          </defs>
+          {/* Banana leaf */}
+          <ellipse cx="100" cy="76" rx="80" ry="34" fill={`url(#${uid}-leaf)`} />
+          <path d="M22 76 L178 76" stroke="#86EFAC" strokeWidth="2" opacity="0.6" />
+          <path d="M55 54 L70 76 M95 45 L105 76 M135 49 L140 76" stroke="#4ADE80" strokeWidth="1" opacity="0.35" />
+          {/* Golden Masala Dosa */}
+          <path d="M36 74 C48 40, 144 36, 166 68 C148 80, 60 85, 36 74 Z" fill={`url(#${uid}-dosa)`} />
+          <path d="M44 71 C58 46, 136 44, 158 66" fill="none" stroke="#FEF3C7" strokeWidth="4.2" opacity="0.72" />
+          <path d="M62 66 C88 53, 122 53, 140 64" fill="none" stroke="#92400E" strokeWidth="2.4" strokeDasharray="5 4" opacity="0.48" />
+          <ellipse cx="161" cy="68" rx="6.5" ry="9" fill="#92400E" />
+          <ellipse cx="160" cy="68" rx="3.8" ry="6" fill="#FDE68A" />
+          {/* Sambar bowl */}
+          <circle cx="64" cy="94" r="16" fill="#F5F5F4" stroke="#D6D3D1" strokeWidth="1.5" />
+          <circle cx="64" cy="93" r="12.5" fill="#EA580C" />
+          <circle cx="60" cy="90" r="2.2" fill="#FEF08A" />
+          <circle cx="68" cy="95" r="2" fill="#16A34A" />
+          {/* Coconut chutney */}
+          <circle cx="102" cy="98" r="15" fill="#F5F5F4" stroke="#D6D3D1" strokeWidth="1.5" />
+          <circle cx="102" cy="97" r="11.5" fill="#FFFFFF" />
+          <circle cx="100" cy="95" r="1.8" fill="#1C1917" opacity="0.55" />
+          <circle cx="105" cy="99" r="1.8" fill="#16A34A" />
+          {/* Red tomato chutney */}
+          <circle cx="138" cy="93" r="14" fill="#F5F5F4" stroke="#D6D3D1" strokeWidth="1.5" />
+          <circle cx="138" cy="92" r="10.8" fill="#DC2626" />
+          <circle cx="136" cy="90" r="1.8" fill="#FDE047" />
         </svg>
       );
     case "chinese":
       return (
-        <svg viewBox="0 0 180 120" className="w-full h-full" aria-hidden="true">
+        <svg viewBox="0 0 200 130" className="w-full h-full drop-shadow-sm" aria-hidden="true">
+          <defs>
+            <linearGradient id={`${uid}-bowl`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#EF4444" />
+              <stop offset="100%" stopColor="#991B1B" />
+            </linearGradient>
+          </defs>
           {/* Chopsticks */}
-          <line x1="110" y1="22" x2="152" y2="56" stroke="#92400E" strokeWidth="4" strokeLinecap="round" />
-          <line x1="122" y1="18" x2="158" y2="48" stroke="#78350F" strokeWidth="3.5" strokeLinecap="round" />
-          {/* Bowl shadow */}
-          <ellipse cx="86" cy="97" rx="42" ry="8" fill="#7F1D1D" opacity="0.16" />
-          {/* Red noodle bowl */}
-          <path d="M40 58 C40 88, 58 98, 86 98 C114 98, 132 88, 132 58 Z" fill="#DC2626" />
-          <path d="M45 68 Q86 79 127 68" fill="none" stroke="#FDE047" strokeWidth="2.5" opacity="0.7" />
-          <ellipse cx="86" cy="57" rx="46" ry="13" fill="#B91C1C" />
-          <ellipse cx="86" cy="56" rx="41" ry="11" fill="#FEF3C7" />
-          {/* Twirled noodles */}
-          <path d="M52 57 C62 47, 74 63, 86 52 C98 43, 110 61, 120 53" fill="none" stroke="#F59E0B" strokeWidth="4.2" strokeLinecap="round" />
-          <path d="M58 51 C70 60, 84 44, 96 57 C106 64, 114 51, 121 58" fill="none" stroke="#FDE047" strokeWidth="3.5" strokeLinecap="round" />
-          <path d="M62 60 C74 49, 88 64, 102 52" fill="none" stroke="#D97706" strokeWidth="3" strokeLinecap="round" />
-          {/* Veggies & chili oil */}
-          <rect x="68" y="48" width="9" height="4" rx="2" transform="rotate(-22 68 48)" fill="#16A34A" />
-          <rect x="96" y="49" width="8" height="4" rx="2" transform="rotate(18 96 49)" fill="#22C55E" />
-          <circle cx="84" cy="49" r="3" fill="#EF4444" />
-          <circle cx="106" cy="57" r="2.5" fill="#F97316" />
+          <line x1="120" y1="22" x2="170" y2="62" stroke="#78350F" strokeWidth="4.6" strokeLinecap="round" />
+          <line x1="134" y1="18" x2="176" y2="52" stroke="#92400E" strokeWidth="4" strokeLinecap="round" />
+          {/* Shadow */}
+          <ellipse cx="95" cy="106" rx="48" ry="9" fill="#7F1D1D" opacity="0.18" />
+          {/* Bowl */}
+          <path d="M44 63 C44 96, 65 107, 95 107 C125 107, 146 96, 146 63 Z" fill={`url(#${uid}-bowl)`} />
+          <path d="M51 75 Q95 88 139 75" fill="none" stroke="#FDE047" strokeWidth="2.6" opacity="0.78" />
+          <ellipse cx="95" cy="61" rx="51" ry="15" fill="#7F1D1D" />
+          <ellipse cx="95" cy="60" rx="46" ry="12.5" fill="#FEF3C7" />
+          {/* Hakka noodles */}
+          <path d="M56 61 C67 49, 82 68, 95 55 C108 44, 122 66, 134 56" fill="none" stroke="#D97706" strokeWidth="4.6" strokeLinecap="round" />
+          <path d="M64 54 C77 65, 93 46, 107 60 C118 69, 126 54, 135 62" fill="none" stroke="#FBBF24" strokeWidth="3.8" strokeLinecap="round" />
+          <path d="M68 65 C81 52, 98 69, 114 55" fill="none" stroke="#F59E0B" strokeWidth="3.2" strokeLinecap="round" />
+          {/* Capsicums, scallions & chili */}
+          <rect x="75" y="51" width="10" height="4.2" rx="2" transform="rotate(-22 75 51)" fill="#16A34A" />
+          <rect x="108" y="52" width="9" height="4.2" rx="2" transform="rotate(18 108 52)" fill="#22C55E" />
+          <circle cx="94" cy="51" r="3.4" fill="#DC2626" />
+          <circle cx="118" cy="61" r="2.8" fill="#F97316" />
+          <circle cx="72" cy="62" r="2.4" fill="#16A34A" />
         </svg>
       );
     case "desserts":
       return (
-        <svg viewBox="0 0 180 120" className="w-full h-full" aria-hidden="true">
-          {/* Dessert plate */}
-          <ellipse cx="90" cy="86" rx="58" ry="16" fill="#FFFFFF" stroke="#FBCFE8" strokeWidth="2.5" />
-          <ellipse cx="90" cy="84" rx="44" ry="11" fill="#FDF2F8" />
-          {/* Syrup pool */}
-          <ellipse cx="90" cy="84" rx="36" ry="8.5" fill="#F59E0B" opacity="0.45" />
-          {/* Warm gulab jamun trio */}
-          <circle cx="72" cy="74" r="16" fill="#7C2D12" />
-          <circle cx="67" cy="68" r="5" fill="#C2410C" opacity="0.65" />
-          <circle cx="106" cy="75" r="15" fill="#9A3412" />
-          <circle cx="101" cy="69" r="4.5" fill="#EA580C" opacity="0.65" />
-          <circle cx="90" cy="56" r="16" fill="#78350F" />
-          <circle cx="85" cy="50" r="5.5" fill="#D97706" opacity="0.7" />
+        <svg viewBox="0 0 200 130" className="w-full h-full drop-shadow-sm" aria-hidden="true">
+          <defs>
+            <radialGradient id={`${uid}-gj`} cx="35%" cy="30%" r="65%">
+              <stop offset="0%" stopColor="#EA580C" />
+              <stop offset="60%" stopColor="#9A3412" />
+              <stop offset="100%" stopColor="#451A03" />
+            </radialGradient>
+          </defs>
+          {/* Porcelain plate */}
+          <ellipse cx="100" cy="94" rx="68" ry="19" fill="#FFFFFF" stroke="#FBCFE8" strokeWidth="2.5" />
+          <ellipse cx="100" cy="92" rx="52" ry="13" fill="#FDF2F8" />
+          <ellipse cx="100" cy="92" rx="42" ry="9.5" fill="#F59E0B" opacity="0.45" />
+          {/* Gulab Jamuns with specular gloss */}
+          <circle cx="79" cy="79" r="18" fill={`url(#${uid}-gj)`} />
+          <ellipse cx="73" cy="71" rx="5" ry="3" transform="rotate(-25 73 71)" fill="#FED7AA" opacity="0.5" />
+          <circle cx="120" cy="80" r="17" fill={`url(#${uid}-gj)`} />
+          <ellipse cx="114" cy="72" rx="4.5" ry="2.8" transform="rotate(-25 114 72)" fill="#FED7AA" opacity="0.5" />
+          <circle cx="100" cy="59" r="18" fill={`url(#${uid}-gj)`} />
+          <ellipse cx="94" cy="51" rx="5.5" ry="3.2" transform="rotate(-25 94 51)" fill="#FED7AA" opacity="0.6" />
           {/* Pistachio slivers */}
-          <ellipse cx="90" cy="46" rx="4.5" ry="2" transform="rotate(-18 90 46)" fill="#4ADE80" />
-          <ellipse cx="96" cy="49" rx="3.5" ry="1.8" transform="rotate(24 96 49)" fill="#22C55E" />
-          <ellipse cx="70" cy="66" rx="3.5" ry="1.7" transform="rotate(14 70 66)" fill="#4ADE80" />
-          {/* Saffron strands & rose petals */}
-          <circle cx="56" cy="84" r="3" fill="#EC4899" opacity="0.7" />
-          <circle cx="123" cy="82" r="3.5" fill="#F472B6" opacity="0.7" />
-          <path d="M84 44 L92 40" stroke="#EF4444" strokeWidth="1.6" strokeLinecap="round" />
+          <ellipse cx="101" cy="48" rx="5" ry="2.2" transform="rotate(-18 101 48)" fill="#4ADE80" />
+          <ellipse cx="108" cy="52" rx="4" ry="2" transform="rotate(24 108 52)" fill="#16A34A" />
+          <ellipse cx="77" cy="70" rx="4" ry="1.8" transform="rotate(14 77 70)" fill="#4ADE80" />
+          {/* Rose petals & saffron strands */}
+          <ellipse cx="62" cy="92" rx="5" ry="2.6" transform="rotate(-16 62 92)" fill="#EC4899" opacity="0.78" />
+          <ellipse cx="139" cy="90" rx="5.5" ry="2.8" transform="rotate(18 139 90)" fill="#F472B6" opacity="0.78" />
+          <path d="M93 46 L102 41" stroke="#DC2626" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       );
     case "chaat":
       return (
-        <svg viewBox="0 0 180 120" className="w-full h-full" aria-hidden="true">
-          {/* Paper boat / plate */}
-          <path d="M30 78 L150 78 L136 96 L44 96 Z" fill="#FED7AA" stroke="#EA580C" strokeWidth="1.5" />
-          {/* Crisp puris */}
-          <circle cx="62" cy="68" r="16" fill="#F59E0B" stroke="#B45309" strokeWidth="1.5" />
-          <ellipse cx="62" cy="64" rx="10" ry="6" fill="#FFFBEB" />
-          <circle cx="62" cy="64" r="4" fill="#16A34A" />
-          <circle cx="92" cy="62" r="18" fill="#FBBF24" stroke="#B45309" strokeWidth="1.5" />
-          <ellipse cx="92" cy="57" rx="11" ry="6.5" fill="#FFFBEB" />
-          <circle cx="92" cy="57" r="4.5" fill="#DC2626" />
-          <circle cx="120" cy="69" r="15" fill="#F59E0B" stroke="#B45309" strokeWidth="1.5" />
-          <ellipse cx="120" cy="65" rx="9" ry="5.5" fill="#FFFBEB" />
-          <circle cx="120" cy="65" r="3.5" fill="#EA580C" />
-          {/* Sev & pomegranate jewel sprinkles */}
-          <rect x="78" y="64" width="12" height="2" rx="1" transform="rotate(-14 78 64)" fill="#FDE047" />
-          <rect x="98" y="66" width="11" height="2" rx="1" transform="rotate(18 98 66)" fill="#FDE047" />
-          <rect x="52" y="72" width="10" height="2" rx="1" transform="rotate(12 52 72)" fill="#FDE047" />
-          <circle cx="88" cy="53" r="2.2" fill="#E11D48" />
-          <circle cx="67" cy="60" r="2" fill="#E11D48" />
-          <circle cx="116" cy="61" r="2" fill="#E11D48" />
+        <svg viewBox="0 0 200 130" className="w-full h-full drop-shadow-sm" aria-hidden="true">
+          {/* Craft paper boat */}
+          <path d="M30 85 L170 85 L154 107 L46 107 Z" fill="#FED7AA" stroke="#EA580C" strokeWidth="1.8" />
+          <path d="M36 88 L164 88" stroke="#FFFFFF" strokeWidth="1.5" opacity="0.55" />
+          {/* Puris */}
+          <circle cx="66" cy="74" r="18" fill="#F59E0B" stroke="#B45309" strokeWidth="1.6" />
+          <ellipse cx="66" cy="69" rx="11.5" ry="7" fill="#FFFBEB" />
+          <circle cx="66" cy="69" r="5" fill="#16A34A" />
+          <circle cx="101" cy="66" r="20" fill="#FBBF24" stroke="#B45309" strokeWidth="1.6" />
+          <ellipse cx="101" cy="60" rx="12.5" ry="7.5" fill="#FFFBEB" />
+          <circle cx="101" cy="60" r="5.5" fill="#DC2626" />
+          <circle cx="135" cy="75" r="17" fill="#F59E0B" stroke="#B45309" strokeWidth="1.6" />
+          <ellipse cx="135" cy="70" rx="10.5" ry="6.2" fill="#FFFBEB" />
+          <circle cx="135" cy="70" r="4.5" fill="#EA580C" />
+          {/* Golden sev sprinkles */}
+          <rect x="85" y="70" width="14" height="2.4" rx="1.2" transform="rotate(-14 85 70)" fill="#FDE047" />
+          <rect x="110" y="72" width="13" height="2.4" rx="1.2" transform="rotate(18 110 72)" fill="#FDE047" />
+          <rect x="54" y="79" width="12" height="2.2" rx="1.1" transform="rotate(12 54 79)" fill="#FDE047" />
+          {/* Pomegranate jewels */}
+          <circle cx="97" cy="56" r="2.6" fill="#E11D48" />
+          <circle cx="71" cy="65" r="2.3" fill="#E11D48" />
+          <circle cx="131" cy="66" r="2.3" fill="#E11D48" />
+          <circle cx="107" cy="63" r="2" fill="#BE123C" />
         </svg>
       );
     case "healthy":
       return (
-        <svg viewBox="0 0 180 120" className="w-full h-full" aria-hidden="true">
-          <ellipse cx="90" cy="94" rx="44" ry="9" fill="#14532D" opacity="0.14" />
-          <path d="M40 58 C40 88, 58 96, 90 96 C122 96, 140 88, 140 58 Z" fill="#FFFFFF" stroke="#E7E5E4" strokeWidth="2" />
-          <ellipse cx="90" cy="56" rx="48" ry="16" fill="#F0FDF4" stroke="#BBF7D0" strokeWidth="2" />
+        <svg viewBox="0 0 200 130" className="w-full h-full drop-shadow-sm" aria-hidden="true">
+          <ellipse cx="100" cy="103" rx="50" ry="10" fill="#14532D" opacity="0.14" />
+          <path d="M44 62 C44 95, 65 106, 100 106 C135 106, 156 95, 156 62 Z" fill="#FFFFFF" stroke="#E7E5E4" strokeWidth="2.2" />
+          <ellipse cx="100" cy="60" rx="54" ry="18" fill="#F0FDF4" stroke="#BBF7D0" strokeWidth="2" />
           {/* Avocado fan */}
-          <ellipse cx="64" cy="54" rx="12" ry="7" transform="rotate(-24 64 54)" fill="#22C55E" />
-          <ellipse cx="69" cy="55" rx="9" ry="5" transform="rotate(-12 69 55)" fill="#86EFAC" />
-          {/* Roasted sweet potato / grains */}
-          <circle cx="94" cy="50" r="8" fill="#F97316" opacity="0.88" />
-          <circle cx="106" cy="53" r="7" fill="#FDBA74" />
+          <ellipse cx="71" cy="58" rx="14" ry="8" transform="rotate(-24 71 58)" fill="#16A34A" />
+          <ellipse cx="77" cy="59" rx="10" ry="5.5" transform="rotate(-12 77 59)" fill="#86EFAC" />
+          {/* Roasted sweet potato */}
+          <circle cx="104" cy="53" r="9.5" fill="#F97316" />
+          <circle cx="118" cy="57" r="8" fill="#FDBA74" />
           {/* Greens & cherry tomatoes */}
-          <ellipse cx="116" cy="58" rx="11" ry="6" transform="rotate(14 116 58)" fill="#16A34A" />
-          <circle cx="80" cy="62" r="5" fill="#EF4444" />
-          <circle cx="92" cy="61" r="4.5" fill="#F43F5E" />
-          <circle cx="103" cy="62" r="3" fill="#FDE047" />
-          {/* Sesame seeds */}
-          <circle cx="88" cy="54" r="1.4" fill="#FFFFFF" />
-          <circle cx="95" cy="56" r="1.4" fill="#FFFFFF" />
-          <circle cx="78" cy="49" r="1.5" fill="#15803D" />
+          <ellipse cx="130" cy="62" rx="12" ry="6.5" transform="rotate(14 130 62)" fill="#15803D" />
+          <circle cx="88" cy="66" r="5.5" fill="#EF4444" />
+          <circle cx="103" cy="66" r="5" fill="#F43F5E" />
+          <circle cx="116" cy="66" r="3.6" fill="#FDE047" />
+          {/* Sesame */}
+          <circle cx="98" cy="57" r="1.6" fill="#FFFFFF" />
+          <circle cx="106" cy="59" r="1.6" fill="#FFFFFF" />
+          <circle cx="86" cy="52" r="1.8" fill="#15803D" />
         </svg>
       );
     case "seafood":
       return (
-        <svg viewBox="0 0 180 120" className="w-full h-full" aria-hidden="true">
-          <ellipse cx="90" cy="76" rx="58" ry="24" fill="#FFFFFF" stroke="#BAE6FD" strokeWidth="2.5" />
-          <ellipse cx="90" cy="75" rx="46" ry="18" fill="#FFEDD5" />
-          {/* Masala prawns curve */}
-          <path d="M56 76 C56 54, 92 46, 102 62 C92 64, 72 64, 68 78 Z" fill="#F97316" stroke="#C2410C" strokeWidth="1.5" />
-          <path d="M88 86 C88 64, 122 54, 130 70 C118 74, 102 74, 98 88 Z" fill="#EA580C" stroke="#9A3412" strokeWidth="1.5" />
-          {/* Lemon wedge */}
-          <path d="M54 88 A16 16 0 0 1 82 88 Z" fill="#FDE047" stroke="#EAB308" strokeWidth="1.5" />
-          <path d="M58 87 A12 12 0 0 1 78 87 Z" fill="#FEF9C3" />
+        <svg viewBox="0 0 200 130" className="w-full h-full drop-shadow-sm" aria-hidden="true">
+          <ellipse cx="100" cy="83" rx="68" ry="27" fill="#FFFFFF" stroke="#BAE6FD" strokeWidth="2.5" />
+          <ellipse cx="100" cy="81" rx="54" ry="20" fill="#FFEDD5" />
+          {/* Spiced masala prawns */}
+          <path d="M62 82 C62 56, 104 48, 115 66 C104 68, 81 68, 76 84 Z" fill="#F97316" stroke="#C2410C" strokeWidth="1.6" />
+          <path d="M98 94 C98 69, 136 58, 145 76 C132 80, 114 80, 109 96 Z" fill="#EA580C" stroke="#9A3412" strokeWidth="1.6" />
+          {/* Fresh lemon wedge */}
+          <path d="M58 96 A19 19 0 0 1 92 96 Z" fill="#FDE047" stroke="#EAB308" strokeWidth="1.6" />
+          <path d="M63 95 A14 14 0 0 1 87 95 Z" fill="#FEF9C3" />
           {/* Herbs */}
-          <circle cx="96" cy="55" r="3" fill="#16A34A" />
-          <circle cx="102" cy="58" r="2.5" fill="#22C55E" />
-          <circle cx="122" cy="80" r="2.5" fill="#16A34A" />
+          <circle cx="107" cy="58" r="3.4" fill="#16A34A" />
+          <circle cx="114" cy="61" r="2.8" fill="#22C55E" />
+          <circle cx="136" cy="87" r="2.8" fill="#16A34A" />
         </svg>
       );
     case "beverages":
       return (
-        <svg viewBox="0 0 180 120" className="w-full h-full" aria-hidden="true">
+        <svg viewBox="0 0 200 130" className="w-full h-full drop-shadow-sm" aria-hidden="true">
+          <defs>
+            <linearGradient id={`${uid}-lassi`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#FB923C" />
+              <stop offset="100%" stopColor="#FDE68A" />
+            </linearGradient>
+          </defs>
           {/* Straw */}
-          <line x1="102" y1="22" x2="90" y2="56" stroke="#EA580C" strokeWidth="4.5" strokeLinecap="round" />
-          {/* Tall mango lassi / masala chai glass */}
-          <ellipse cx="90" cy="100" rx="28" ry="6" fill="#7C2D12" opacity="0.16" />
-          <path d="M64 38 L116 38 L108 98 L72 98 Z" fill="#FFFFFF" stroke="#FED7AA" strokeWidth="2.5" />
-          <path d="M67 48 L113 48 L106 94 L74 94 Z" fill="#FDBA74" />
-          <path d="M67 48 L113 48 L111 66 L69 66 Z" fill="#F97316" opacity="0.72" />
-          {/* Foam crown */}
-          <ellipse cx="90" cy="42" rx="24" ry="8" fill="#FFFBEB" />
-          <ellipse cx="83" cy="39" rx="10" ry="5" fill="#FFFFFF" />
-          <ellipse cx="97" cy="40" rx="9" ry="4.5" fill="#FFFFFF" />
-          {/* Pistachio & saffron dots */}
-          <circle cx="84" cy="39" r="2.2" fill="#22C55E" />
-          <circle cx="94" cy="41" r="2" fill="#16A34A" />
-          <circle cx="89" cy="43" r="1.8" fill="#F97316" />
+          <line x1="116" y1="20" x2="100" y2="62" stroke="#EA580C" strokeWidth="5" strokeLinecap="round" />
+          <ellipse cx="100" cy="109" rx="34" ry="7" fill="#7C2D12" opacity="0.16" />
+          {/* Glass */}
+          <path d="M70 40 L130 40 L120 107 L80 107 Z" fill="#FFFFFF" stroke="#FED7AA" strokeWidth="2.8" />
+          <path d="M74 51 L126 51 L118 103 L82 103 Z" fill={`url(#${uid}-lassi)`} />
+          {/* Whipped froth */}
+          <ellipse cx="100" cy="45" rx="26" ry="8.5" fill="#FFFBEB" />
+          <ellipse cx="92" cy="41" rx="11.5" ry="5.5" fill="#FFFFFF" />
+          <ellipse cx="109" cy="42" rx="10.5" ry="5" fill="#FFFFFF" />
+          {/* Pistachio & saffron */}
+          <circle cx="93" cy="42" r="2.6" fill="#22C55E" />
+          <circle cx="105" cy="44" r="2.2" fill="#16A34A" />
+          <circle cx="99" cy="46" r="2" fill="#F97316" />
         </svg>
       );
     default:
       return (
-        <svg viewBox="0 0 180 120" className="w-full h-full" aria-hidden="true">
-          <ellipse cx="90" cy="74" rx="58" ry="22" fill="#FFFFFF" stroke="#FED7AA" strokeWidth="2.5" />
-          <ellipse cx="90" cy="72" rx="44" ry="15" fill="#FFEDD5" />
-          <circle cx="90" cy="64" r="20" fill="#F97316" />
-          <circle cx="90" cy="62" r="14" fill="#FDBA74" />
-          <ellipse cx="86" cy="58" rx="6" ry="3" transform="rotate(-18 86 58)" fill="#16A34A" />
-          <ellipse cx="95" cy="60" rx="5.5" ry="2.8" transform="rotate(20 95 60)" fill="#22C55E" />
+        <svg viewBox="0 0 200 130" className="w-full h-full drop-shadow-sm" aria-hidden="true">
+          <ellipse cx="100" cy="82" rx="64" ry="24" fill="#FFFFFF" stroke="#FED7AA" strokeWidth="2.5" />
+          <ellipse cx="100" cy="79" rx="48" ry="16" fill="#FFEDD5" />
+          <circle cx="100" cy="69" r="23" fill="#F97316" />
+          <circle cx="100" cy="67" r="16" fill="#FDBA74" />
+          <ellipse cx="95" cy="62" rx="7" ry="3.4" transform="rotate(-18 95 62)" fill="#16A34A" />
+          <ellipse cx="106" cy="64" rx="6" ry="3" transform="rotate(20 106 64)" fill="#22C55E" />
         </svg>
       );
   }
@@ -348,6 +488,7 @@ export function FoodVisual({
   className?: string;
   showTag?: boolean;
 }) {
+  const uid = useId().replace(/:/g, "");
   const key = visual ?? resolveFoodVisual(cuisine, name, categories);
   const theme = VISUAL_THEMES[key];
 
@@ -355,24 +496,29 @@ export function FoodVisual({
     <div
       className={`relative overflow-hidden select-none flex items-center justify-center ${className}`}
       style={{
-        background: `linear-gradient(135deg, ${theme.from} 0%, ${theme.to} 100%)`,
+        background: `linear-gradient(135deg, ${theme.from} 0%, ${theme.mid} 52%, ${theme.to} 100%)`,
       }}
     >
-      {/* Subtle decorative rings */}
+      {/* Editorial studio tabletop shadow */}
       <div
-        className="absolute -top-8 -right-8 w-28 h-28 rounded-full opacity-20"
+        className="absolute inset-x-0 bottom-0 h-[34%]"
+        style={{ background: `linear-gradient(to top, ${theme.tableTint}, transparent)` }}
+      />
+      {/* Soft bokeh light orbs */}
+      <div
+        className="absolute -top-9 -right-9 w-28 h-28 rounded-full opacity-25 blur-[2px]"
         style={{ background: theme.ring }}
       />
       <div
-        className="absolute -bottom-10 -left-8 w-28 h-28 rounded-full opacity-15"
+        className="absolute -bottom-10 -left-9 w-28 h-28 rounded-full opacity-25"
         style={{ background: "#FFFFFF" }}
       />
       <div className="relative w-full h-full flex items-center justify-center p-1">
-        <FoodDishArtwork visual={key} />
+        <FoodDishArtwork visual={key} uid={uid} />
       </div>
       {showTag && (
         <span
-          className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-full bg-white/85 backdrop-blur-sm text-[10px] font-extrabold uppercase tracking-wider shadow-sm"
+          className="absolute bottom-2 left-2.5 px-2.5 py-0.5 rounded-full bg-white/90 backdrop-blur-sm text-[10px] font-extrabold uppercase tracking-wider shadow-sm border border-white/60"
           style={{ color: theme.accent }}
         >
           {cuisine || theme.tag}

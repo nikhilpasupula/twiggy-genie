@@ -9,6 +9,7 @@ import { config } from "../config.js";
 import type { SqliteDb } from "../db/index.js";
 import { parseJsonArray, type DishRow, type RestaurantRow, type SafeUser } from "../db/types.js";
 import { AppError } from "../lib/errors.js";
+import { logger } from "../lib/logger.js";
 
 export type AuditSource = "MCP" | "REST" | "INGEST" | "AGENT";
 
@@ -35,6 +36,14 @@ export function logGuardrailEvent(
     JSON.stringify(params.details ?? {}),
     new Date().toISOString(),
   );
+
+  logger.warn("guardrail_event", {
+    source: params.source,
+    tool_or_route: params.toolOrRoute,
+    code: params.code,
+    ...(params.userId ? { user_id: params.userId } : {}),
+    ...(params.entityId ? { entity_id: params.entityId } : {}),
+  });
 }
 
 /**

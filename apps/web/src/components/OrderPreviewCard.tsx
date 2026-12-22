@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { AlertTriangle, Check, Clock, MapPin, Receipt, ShieldAlert, X } from "lucide-react";
 import type { PreviewOrderResponse } from "@/lib/types";
+import { FoodVisual } from "./FoodVisual";
 import { VegIndicator } from "./VegBadge";
 
 export function OrderPreviewCard({
@@ -18,7 +20,21 @@ export function OrderPreviewCard({
   onDecline: () => void;
 }) {
   const { cart_summary: cart, requires_high_value_confirmation: isHighValue } = preview;
-  const isExpired = Date.parse(preview.expires_at) <= Date.now();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const expiresMs = Date.parse(preview.expires_at);
+  const remainingSec = Math.max(0, Math.floor((expiresMs - nowMs) / 1000));
+  const isExpired = remainingSec <= 0;
+
+  useEffect(() => {
+    if (alreadyOrdered || isExpired) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [alreadyOrdered, isExpired]);
+
+  const mins = Math.floor(remainingSec / 60);
+  const secs = remainingSec % 60;
+  const countdown = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 
   return (
     <div
@@ -46,7 +62,7 @@ export function OrderPreviewCard({
             <div className="text-sm font-extrabold text-charcoal truncate">
               Order Preview · {cart.restaurant?.name}
             </div>
-            <div className="text-[11px] text-stone-500 flex items-center gap-2">
+            <div className="text-[11px] text-stone-500 flex items-center gap-2 flex-wrap">
               <span className="font-mono">{preview.confirmation_id.slice(0, 12)}…</span>
               <span>•</span>
               <span className="inline-flex items-center gap-0.5 font-semibold text-stone-700">
@@ -66,8 +82,9 @@ export function OrderPreviewCard({
             Expired
           </span>
         ) : (
-          <span className="px-2.5 py-1 rounded-full bg-white border border-saffron-200 text-saffron-700 text-[11px] font-extrabold shrink-0">
-            Awaiting Confirm
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-saffron-200 text-saffron-700 text-[10.5px] font-extrabold font-mono shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-saffron-500 animate-pulse" />
+            {countdown}
           </span>
         )}
       </div>
@@ -94,19 +111,24 @@ export function OrderPreviewCard({
         </div>
       )}
 
-      {/* Items */}
-      <div className="px-4 py-3.5 space-y-2">
+      {/* Items with mini food thumbnails */}
+      <div className="px-4 py-3.5 space-y-2.5">
         {cart.items.map((item) => (
           <div key={item.dish_id} className="flex items-center justify-between gap-3 text-sm">
-            <div className="flex items-center gap-2 min-w-0">
-              <VegIndicator vegType={item.veg_type} jainFriendly={item.jain_friendly} size="xs" />
-              <span className="font-bold text-charcoal truncate">{item.name}</span>
-              <span className="text-xs font-semibold text-stone-500 shrink-0">×{item.quantity}</span>
-              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-cream text-stone-500 shrink-0">
-                {item.dish_id}
-              </span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-orange-100">
+                <FoodVisual name={item.name} className="w-full h-full" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <VegIndicator vegType={item.veg_type} jainFriendly={item.jain_friendly} size="xs" />
+                  <span className="font-bold text-charcoal text-xs truncate">{item.name}</span>
+                  <span className="text-xs font-semibold text-stone-500 shrink-0">×{item.quantity}</span>
+                </div>
+                <span className="font-mono text-[9.5px] text-stone-400">{item.dish_id}</span>
+              </div>
             </div>
-            <span className="font-bold text-charcoal shrink-0">₹{item.line_total}</span>
+            <span className="font-extrabold text-charcoal text-xs shrink-0">₹{item.line_total}</span>
           </div>
         ))}
 

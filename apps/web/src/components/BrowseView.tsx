@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import {
+  Clock,
   Filter,
-  Loader2,
+  Flame,
   MapPin,
   RotateCcw,
   Search,
@@ -22,13 +23,15 @@ import {
 import { CATEGORY_PILLS } from "./FoodVisual";
 import { RestaurantCard } from "./RestaurantCard";
 
-const DIET_OPTIONS: Array<{ value: Diet | ""; label: string }> = [
+const DIET_OPTIONS: Array<{ value: Diet | ""; label: string; dot?: string }> = [
   { value: "", label: "Profile Default" },
-  { value: "jain", label: "Jain" },
-  { value: "veg", label: "Veg" },
-  { value: "eggetarian", label: "Egg" },
-  { value: "nonveg", label: "Non-Veg" },
+  { value: "jain", label: "Jain", dot: "bg-teal-600" },
+  { value: "veg", label: "Veg", dot: "bg-fresh-600" },
+  { value: "eggetarian", label: "Egg", dot: "bg-amber-500" },
+  { value: "nonveg", label: "Non-Veg", dot: "bg-rose-600" },
 ];
+
+type SpicePreset = "" | "mild" | "medium" | "fiery";
 
 export function BrowseView({
   token,
@@ -42,7 +45,7 @@ export function BrowseView({
   user: UserProfile | null;
   initialQuery?: string;
   initialCuisine?: string;
-  onSelectRestaurant: (restaurantId: string) => void;
+  onSelectRestaurant: (restaurantId: string, focusDishId?: string) => void;
   onAskGenie: (prompt: string) => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
@@ -51,8 +54,12 @@ export function BrowseView({
   const [diet, setDiet] = useState<Diet | "">("");
   const [maxPrice, setMaxPrice] = useState<string>("");
   const [minRating, setMinRating] = useState<string>("");
+  const [maxEta, setMaxEta] = useState<string>("");
+  const [spicePreset, setSpicePreset] = useState<SpicePreset>("");
   const [openOnly, setOpenOnly] = useState(false);
-  const [sortBy, setSortBy] = useState<"relevance" | "rating" | "eta" | "price_asc">("relevance");
+  const [sortBy, setSortBy] = useState<
+    "relevance" | "rating" | "eta" | "price_asc" | "price_desc"
+  >("relevance");
 
   const [restaurants, setRestaurants] = useState<CatalogRestaurant[]>([]);
   const [totalFound, setTotalFound] = useState(0);
@@ -76,6 +83,15 @@ export function BrowseView({
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
+        const spiceBounds =
+          spicePreset === "mild"
+            ? { spice_max: 1 }
+            : spicePreset === "medium"
+              ? { spice_min: 2, spice_max: 3 }
+              : spicePreset === "fiery"
+                ? { spice_min: 4 }
+                : {};
+
         const res = await fetchRestaurants(
           {
             q: query.trim() || undefined,
@@ -84,6 +100,8 @@ export function BrowseView({
             diet: diet || undefined,
             max_price: maxPrice ? Number(maxPrice) : undefined,
             min_rating: minRating ? Number(minRating) : undefined,
+            max_eta: maxEta ? Number(maxEta) : undefined,
+            ...spiceBounds,
             include_closed: !openOnly,
             sort_by: sortBy,
             limit: 30,
@@ -109,7 +127,7 @@ export function BrowseView({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [token, query, city, cuisine, diet, maxPrice, minRating, openOnly, sortBy]);
+  }, [token, query, city, cuisine, diet, maxPrice, minRating, maxEta, spicePreset, openOnly, sortBy]);
 
   const resetFilters = () => {
     setQuery("");
@@ -117,14 +135,24 @@ export function BrowseView({
     setDiet("");
     setMaxPrice("");
     setMinRating("");
+    setMaxEta("");
+    setSpicePreset("");
     setOpenOnly(false);
     setSortBy("relevance");
   };
 
-  const hasActiveFilters = Boolean(query || cuisine || diet || maxPrice || minRating || openOnly);
+  const activeChips: Array<{ id: string; label: string; clear: () => void }> = [];
+  if (query.trim()) activeChips.push({ id: "q", label: `"${query.trim()}"`, clear: () => setQuery("") });
+  if (cuisine) activeChips.push({ id: "cuisine", label: cuisine, clear: () => setCuisine("") });
+  if (diet) activeChips.push({ id: "diet", label: `Diet: ${diet.toUpperCase()}`, clear: () => setDiet("") });
+  if (maxPrice) activeChips.push({ id: "price", label: `≤ ₹${maxPrice}`, clear: () => setMaxPrice("") });
+  if (minRating) activeChips.push({ id: "rating", label: `${minRating}+ ★`, clear: () => setMinRating("") });
+  if (maxEta) activeChips.push({ id: "eta", label: `≤ ${maxEta} min`, clear: () => setMaxEta("") });
+  if (spicePreset) activeChips.push({ id: "spice", label: `Spice: ${spicePreset}`, clear: () => setSpicePreset("") });
+  if (openOnly) activeChips.push({ id: "open", label: "Open Now", clear: () => setOpenOnly(false) });
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5 animate-fade-in-up">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5 animate-fade-in-up pb-24">
       {/* Header & Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -134,7 +162,7 @@ export function BrowseView({
           <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
             {loading
               ? "Searching live catalog..."
-              : `${totalFound} restaurant${totalFound === 1 ? "" : "s"} in ${city} · Click any kitchen to inspect full menu & M5 guardrails`}
+              : `${totalFound} restaurant${totalFound === 1 ? "" : "s"} in ${city} · Click any kitchen or dish to inspect M5 guardrails`}
           </p>
         </div>
 
@@ -143,7 +171,7 @@ export function BrowseView({
           onClick={() =>
             onAskGenie(
               query.trim()
-                ? `Recommend safe ${query.trim()} options in ${city}${maxPrice ? ` under ₹${maxPrice}` : ""}`
+                ? `Recommend safe ${query.trim()} options in ${city}${maxPrice ? ` under ₹${maxPrice}` : ""}${maxEta ? ` within ${maxEta} mins` : ""}`
                 : `Suggest top rated safe restaurants in ${city}${cuisine ? ` for ${cuisine}` : ""}`,
             )
           }
@@ -178,13 +206,14 @@ export function BrowseView({
             )}
           </div>
 
-          {/* City Selector */}
+          {/* 6-City Switcher */}
           <div className="inline-flex items-center gap-1.5 bg-cream border border-orange-200/80 rounded-xl px-3 py-2">
             <MapPin className="w-4 h-4 text-saffron-500 shrink-0" />
             <select
               value={city}
               onChange={(e) => setCity(e.target.value as City)}
               className="bg-transparent text-xs font-extrabold text-charcoal focus:outline-none pr-1"
+              aria-label="Filter by city"
             >
               {CITIES.map((c) => (
                 <option key={c} value={c}>
@@ -199,43 +228,71 @@ export function BrowseView({
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
             className="bg-cream border border-orange-200/80 rounded-xl px-3 py-2 text-xs font-extrabold text-charcoal focus:outline-none"
+            aria-label="Sort restaurants"
           >
             <option value="relevance">Sort: Relevance</option>
             <option value="rating">Sort: Rating (High → Low)</option>
             <option value="eta">Sort: Fastest ETA</option>
             <option value="price_asc">Sort: Price (Low → High)</option>
+            <option value="price_desc">Sort: Price (High → Low)</option>
           </select>
         </div>
 
-        {/* Diet + Price + Rating + Open Now controls */}
+        {/* Diet + Price + Rating + ETA + Spice + Open Now controls */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100">
           <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-stone-400 mr-1">
             <Filter className="w-3 h-3" /> Filters
           </span>
 
           {/* Diet Pills */}
-          {DIET_OPTIONS.map((opt) => (
-            <button
-              key={opt.label}
-              type="button"
-              onClick={() => setDiet(opt.value)}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
-                diet === opt.value
-                  ? "bg-saffron-500 text-white border-saffron-500 shadow-sm"
-                  : "bg-white text-stone-600 border-stone-200 hover:border-saffron-300"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+          {DIET_OPTIONS.map((opt) => {
+            const active = diet === opt.value;
+            return (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => setDiet(opt.value)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                  active
+                    ? "bg-saffron-500 text-white border-saffron-500 shadow-sm"
+                    : "bg-white text-stone-600 border-stone-200 hover:border-saffron-300"
+                }`}
+              >
+                {opt.dot && (
+                  <span
+                    className={`w-2 h-2 rounded-full ${active ? "bg-white" : opt.dot}`}
+                  />
+                )}
+                {opt.label}
+              </button>
+            );
+          })}
 
           <div className="h-5 w-px bg-stone-200 mx-1 hidden sm:block" />
+
+          {/* Max ETA */}
+          <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-stone-200 bg-white text-stone-700 text-xs font-bold">
+            <Clock className="w-3 h-3 text-saffron-500 shrink-0" />
+            <select
+              value={maxEta}
+              onChange={(e) => setMaxEta(e.target.value)}
+              className="bg-transparent focus:outline-none text-xs font-bold"
+              aria-label="Maximum delivery ETA"
+            >
+              <option value="">Any ETA</option>
+              <option value="25">Under 25 min</option>
+              <option value="35">Under 35 min</option>
+              <option value="45">Under 45 min</option>
+              <option value="60">Under 60 min</option>
+            </select>
+          </label>
 
           {/* Max Price */}
           <select
             value={maxPrice}
             onChange={(e) => setMaxPrice(e.target.value)}
             className="px-3 py-1.5 rounded-full text-xs font-bold border border-stone-200 bg-white text-stone-700 focus:outline-none"
+            aria-label="Maximum dish price"
           >
             <option value="">Any Price</option>
             <option value="200">Under ₹200</option>
@@ -249,12 +306,29 @@ export function BrowseView({
             value={minRating}
             onChange={(e) => setMinRating(e.target.value)}
             className="px-3 py-1.5 rounded-full text-xs font-bold border border-stone-200 bg-white text-stone-700 focus:outline-none"
+            aria-label="Minimum restaurant rating"
           >
             <option value="">Any Rating</option>
             <option value="4.0">4.0+ Stars</option>
             <option value="4.3">4.3+ Stars</option>
             <option value="4.5">4.5+ Stars</option>
           </select>
+
+          {/* Spice level */}
+          <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-stone-200 bg-white text-stone-700 text-xs font-bold">
+            <Flame className="w-3 h-3 text-orange-500 shrink-0" />
+            <select
+              value={spicePreset}
+              onChange={(e) => setSpicePreset(e.target.value as SpicePreset)}
+              className="bg-transparent focus:outline-none text-xs font-bold"
+              aria-label="Spice level filter"
+            >
+              <option value="">Any Spice</option>
+              <option value="mild">Mild (0–1)</option>
+              <option value="medium">Medium (2–3)</option>
+              <option value="fiery">Fiery (4–5)</option>
+            </select>
+          </label>
 
           {/* Open Now toggle */}
           <button
@@ -272,17 +346,34 @@ export function BrowseView({
             Open Now
           </button>
 
-          {hasActiveFilters && (
+          {activeChips.length > 0 && (
             <button
               type="button"
               onClick={resetFilters}
               className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-saffron-600 hover:text-saffron-700"
             >
               <RotateCcw className="w-3 h-3" />
-              Reset
+              Reset all
             </button>
           )}
         </div>
+
+        {/* Active filter pills */}
+        {activeChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeChips.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={chip.clear}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-saffron-50 border border-saffron-200 text-saffron-800 text-[11px] font-bold hover:bg-saffron-100 transition-colors"
+              >
+                <span>{chip.label}</span>
+                <X className="w-3 h-3" />
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Cuisine Quick Chips */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -324,9 +415,17 @@ export function BrowseView({
 
       {/* Results Grid */}
       {loading ? (
-        <div className="flex items-center justify-center py-16 text-stone-500 gap-2 text-sm font-semibold">
-          <Loader2 className="w-5 h-5 animate-spin text-saffron-500" />
-          Loading kitchens in {city}...
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="rounded-2xl overflow-hidden bg-white border border-orange-100">
+              <div className="h-36 skeleton-shimmer" />
+              <div className="p-3.5 space-y-2.5">
+                <div className="h-4 w-2/3 rounded skeleton-shimmer" />
+                <div className="h-3 w-1/2 rounded skeleton-shimmer" />
+                <div className="h-5 w-full rounded skeleton-shimmer" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : restaurants.length === 0 ? (
         <div className="rounded-3xl bg-white border border-orange-100 p-12 text-center space-y-3 shadow-soft">
@@ -362,6 +461,7 @@ export function BrowseView({
               key={r.id}
               restaurant={r}
               onSelect={(id) => onSelectRestaurant(id)}
+              onSelectDish={(restId, dishId) => onSelectRestaurant(restId, dishId)}
             />
           ))}
         </div>

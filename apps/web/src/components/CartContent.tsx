@@ -222,9 +222,13 @@ export function CartContent({
               style={{ width: `${budgetPct}%` }}
             />
           </div>
-          {cart.exceeds_user_budget && (
+          {cart.exceeds_user_budget ? (
             <div className="text-[10.5px] font-semibold text-rose-600">
               ₹{cart.total - budget} above your soft budget preference
+            </div>
+          ) : (
+            <div className="text-[10.5px] font-semibold text-fresh-700">
+              ₹{Math.max(0, budget - cart.total)} remaining in your budget
             </div>
           )}
         </div>

@@ -12,8 +12,10 @@ import type { GenieStreamEvent } from "../agent/types.js";
 import { config } from "../config.js";
 import { getDb } from "../db/index.js";
 import { AppError } from "../lib/errors.js";
+import { logger } from "../lib/logger.js";
 import { extractBearerToken } from "../lib/jwt.js";
 import { requireAuth } from "../middleware/auth.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
 
 const ChatRequestSchema = z.object({
   message: z.string().trim().min(1, "Message cannot be empty.").max(2000),
@@ -26,6 +28,11 @@ const CreateSessionSchema = z.object({
 
 export function createChatRouter(options?: { customInteractionRunner?: InteractionRunner }) {
   const router = Router();
+  const chatRateLimiter = createRateLimiter({
+    name: "chat",
+    windowMs: config.rateLimitWindowMs,
+    max: config.rateLimitChatMax,
+  });
 
   router.get("/chat/sessions", requireAuth, (req, res, next) => {
     try {
@@ -86,7 +93,7 @@ export function createChatRouter(options?: { customInteractionRunner?: Interacti
    * Emits: session, status, tool_start, tool_result, guardrail, cart_update,
    *        order_preview, order_placed, text_delta, done, error.
    */
-  router.post("/chat", requireAuth, async (req, res, next) => {
+  router.post("/chat", requireAuth, chatRateLimiter, async (req, res, next) => {
     try {
       const parsed = ChatRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -140,6 +147,13 @@ export function createChatRouter(options?: { customInteractionRunner?: Interacti
       } catch (err) {
         const code = err instanceof AppError ? err.code : "AGENT_ERROR";
         const message = err instanceof Error ? err.message : "Failed to run Genie agent.";
+        logger.error("chat_stream_error", {
+          request_id: typeof res.locals.requestId === "string" ? res.locals.requestId : undefined,
+          user_id: req.user?.id,
+          session_id: parsed.data.session_id,
+          code,
+          message,
+        });
         writeEvent({ event: "error", data: { code, message } });
       } finally {
         clearInterval(heartbeat);

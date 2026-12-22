@@ -23,6 +23,8 @@ import {
   type UserProfile,
 } from "@/lib/types";
 import { EVAL_PRESETS } from "./LeftSidebar";
+import { FoodVisual } from "./FoodVisual";
+import { formatOrderDate } from "@/lib/format";
 
 export function ProfileView({
   user,
@@ -321,9 +323,12 @@ export function ProfileView({
               {orders.map((o) => (
                 <div
                   key={o.order_id}
-                  className="p-3.5 rounded-2xl bg-cream/60 border border-orange-100 flex items-center justify-between gap-3"
+                  className="p-3 rounded-2xl bg-cream/60 border border-orange-100 flex items-center gap-3"
                 >
-                  <div className="min-w-0">
+                  <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-orange-100">
+                    <FoodVisual name={o.items[0]?.name ?? o.restaurant.name} className="w-full h-full" />
+                  </div>
+                  <div className="min-w-0 flex-1">
                     <button
                       type="button"
                       onClick={() => onTrackOrder(o.order_id)}
@@ -333,6 +338,9 @@ export function ProfileView({
                     </button>
                     <div className="text-[11px] text-stone-500 truncate">
                       {o.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}
+                    </div>
+                    <div className="text-[10px] text-stone-400 font-mono mt-0.5">
+                      {o.order_id} · {formatOrderDate(o.placed_at)}
                     </div>
                   </div>
                   <button

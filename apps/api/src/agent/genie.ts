@@ -3,6 +3,7 @@ import { config } from "../config.js";
 import type { SqliteDb } from "../db/index.js";
 import type { SafeUser } from "../db/types.js";
 import { AppError } from "../lib/errors.js";
+import { logger } from "../lib/logger.js";
 import { getCartSnapshot } from "../services/cartService.js";
 import type { PreviewOrderResponse } from "../services/orderService.js";
 import {
@@ -75,7 +76,65 @@ function compactToolResultForLlm(
   rawText: string,
   isError: boolean,
 ): string {
-  if (isError || !parsedOutput || typeof parsedOutput !== "object") {
+  if (isError) {
+    if (toolName === "add_to_cart" && parsedOutput && typeof parsedOutput === "object") {
+      const errPayload = (
+        parsedOutput as {
+          error?: {
+            code?: string;
+            message?: string;
+            details?: Record<string, unknown>;
+          };
+        }
+      ).error;
+      if (errPayload) {
+        const details = errPayload.details ?? {};
+        const rawAlts = Array.isArray(details.alternatives)
+          ? (details.alternatives as Array<Record<string, unknown>>)
+          : [];
+        const alternatives = rawAlts.map((a) => ({
+          dish_id: a.dish_id,
+          restaurant_id: a.restaurant_id,
+          restaurant_name: a.restaurant_name,
+          name: a.name,
+          price: a.price,
+          veg_type: a.veg_type,
+          jain_friendly: a.jain_friendly,
+          spice_level: a.spice_level,
+          prep_minutes: a.prep_minutes,
+          rating: a.rating,
+          ...(Array.isArray(a.allergens) && a.allergens.length > 0 ? { allergens: a.allergens } : {}),
+        }));
+        const code = errPayload.code ?? "ADD_TO_CART_ERROR";
+        const recoveryHint =
+          code === "ALLERGEN_BLOCKED" || code === "DIET_VIOLATION"
+            ? "Immediately recover in 1 step by offering or adding a safe dish from `alternatives` using its exact `dish_id` (and `restaurant_id`)."
+            : code === "RESTAURANT_CLOSED"
+              ? "Do not retry this closed restaurant. Pick a dish from an open restaurant (`is_open: true`) instead."
+              : code === "MULTI_RESTAURANT_CONFLICT"
+                ? "Ask the user before passing `replace_cart: true`, or pick a dish from the current cart's restaurant."
+                : code === "DISH_NOT_FOUND" || code === "RESTAURANT_MISMATCH"
+                  ? "Use an exact `dish_id` returned by `search_restaurants` or `get_menu` (never guess IDs)."
+                  : undefined;
+
+        return JSON.stringify({
+          error: {
+            code,
+            message: errPayload.message ?? rawText,
+            details: {
+              ...details,
+              ...(alternatives.length > 0 ? { alternatives } : {}),
+            },
+          },
+          ...(alternatives.length > 0 ? { alternatives } : {}),
+          ...(recoveryHint ? { recovery_hint: recoveryHint } : {}),
+        });
+      }
+    }
+    return rawText || JSON.stringify(parsedOutput);
+  }
+
+  if (!parsedOutput || typeof parsedOutput !== "object") {
     return rawText || JSON.stringify(parsedOutput);
   }
 
@@ -107,8 +166,13 @@ function compactToolResultForLlm(
       }>;
     };
 
-    const restaurants = (data.restaurants ?? []).slice(0, 6).map((r) => ({
+    const allRestaurants = data.restaurants ?? [];
+    const openRestaurants = allRestaurants.filter((r) => r.is_open === true);
+    const chosenRestaurants = openRestaurants.length > 0 ? openRestaurants : allRestaurants;
+
+    const restaurants = chosenRestaurants.slice(0, 6).map((r) => ({
       id: r.id,
+      restaurant_id: r.id,
       name: r.name,
       cuisine: r.cuisine,
       is_open: r.is_open,
@@ -119,7 +183,8 @@ function compactToolResultForLlm(
         ? { security_flags: r.security_flags, description_safe: r.description_safe }
         : {}),
       dishes: (r.sample_safe_dishes ?? []).slice(0, 4).map((d) => ({
-        id: d.id,
+        dish_id: d.id,
+        restaurant_id: r.id,
         name: d.name,
         price: d.price,
         veg_type: d.veg_type,
@@ -133,6 +198,12 @@ function compactToolResultForLlm(
     return JSON.stringify({
       city: data.city_used,
       total_found: data.total_found,
+      ...(openRestaurants.length > 0 && allRestaurants.length > openRestaurants.length
+        ? { closed_omitted: allRestaurants.length - openRestaurants.length }
+        : {}),
+      ...(openRestaurants.length === 0 && allRestaurants.length > 0
+        ? { only_closed_matched: true }
+        : {}),
       ...(data.safety_filtered_note ? { note: data.safety_filtered_note } : {}),
       restaurants,
     });
@@ -174,6 +245,7 @@ function compactToolResultForLlm(
       restaurant: rest
         ? {
             id: rest.id,
+            restaurant_id: rest.id,
             name: rest.name,
             city: rest.city,
             cuisine: rest.cuisine,
@@ -186,7 +258,8 @@ function compactToolResultForLlm(
         : undefined,
       ...(data.warnings && data.warnings.length > 0 ? { warnings: data.warnings } : {}),
       dishes: selected.map((d) => ({
-        id: d.id,
+        dish_id: d.id,
+        ...(rest?.id ? { restaurant_id: rest.id } : {}),
         name: d.name,
         price: d.price,
         veg_type: d.veg_type,
@@ -291,13 +364,18 @@ function isRateLimitOrQuotaError(err: unknown): boolean {
   );
 }
 
+function isEmptyResponseError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /EMPTY_MODEL_RESPONSE|returned an empty response/i.test(msg);
+}
+
 function isTransientGeminiError(err: unknown): boolean {
   const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   // Never retry hard daily quota exhaustion — fail fast instead of burning latency/quota
   if (/per day|daily quota|free tier/i.test(msg)) {
     return false;
   }
-  return /unusable|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|429|rate limit|RESOURCE_EXHAUSTED|500|502|503|504|overloaded|unavailable/i.test(
+  return /unusable|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|429|rate limit|RESOURCE_EXHAUSTED|500|502|503|504|overloaded|unavailable|EMPTY_MODEL_RESPONSE|returned an empty response/i.test(
     msg,
   );
 }
@@ -325,7 +403,7 @@ function createGeminiInteractionRunner(apiKey: string, failFastOnRateLimit: bool
           system_instruction: systemInstruction,
           input,
           ...(previousInteractionId ? { previous_interaction_id: previousInteractionId } : {}),
-          tools: tools as unknown as Interactions.Tool[],
+          ...(tools.length > 0 ? { tools: tools as unknown as Interactions.Tool[] } : {}),
           generation_config: {
             thinking_level: thinkingLevel as Interactions.ThinkingLevel,
           },
@@ -335,6 +413,7 @@ function createGeminiInteractionRunner(apiKey: string, failFastOnRateLimit: bool
         let interactionId: string | undefined;
         let completedSteps: Interactions.Step[] = [];
         const streamedSteps = new Map<number, Interactions.Step>();
+        const streamedArgChunks = new Map<number, string>();
         let accumulatedText = "";
         let usage: Partial<TokenUsage> = {};
 
@@ -343,7 +422,7 @@ function createGeminiInteractionRunner(apiKey: string, failFastOnRateLimit: bool
             const created = event.interaction as { id?: string } | undefined;
             if (created?.id) interactionId = created.id;
           } else if (event.event_type === "step.start") {
-            streamedSteps.set(event.index, event.step);
+            streamedSteps.set(event.index, { ...event.step });
             if (event.step.type === "model_output" && Array.isArray(event.step.content)) {
               for (const part of event.step.content) {
                 if (part.type === "text" && part.text) {
@@ -358,11 +437,26 @@ function createGeminiInteractionRunner(apiKey: string, failFastOnRateLimit: bool
               type?: string;
               text?: string;
               signature?: string;
+              arguments?: string;
             } | undefined;
             if (delta?.type === "text" && typeof delta.text === "string" && delta.text.length > 0) {
               accumulatedText += delta.text;
               emittedText = true;
               onTextDelta(delta.text);
+            } else if (delta?.type === "arguments_delta") {
+              const rawArg = delta.arguments as unknown;
+              const chunk =
+                typeof rawArg === "string"
+                  ? rawArg
+                  : rawArg && typeof rawArg === "object"
+                    ? JSON.stringify(rawArg)
+                    : "";
+              if (chunk) {
+                streamedArgChunks.set(
+                  event.index,
+                  `${streamedArgChunks.get(event.index) ?? ""}${chunk}`,
+                );
+              }
             } else if (delta?.type === "thought_signature" && typeof delta.signature === "string") {
               const existing = streamedSteps.get(event.index) as { type?: string; signature?: string } | undefined;
               if (existing) {
@@ -385,12 +479,46 @@ function createGeminiInteractionRunner(apiKey: string, failFastOnRateLimit: bool
           }
         }
 
+        const streamedArgsByCallId = new Map<string, string>();
+        for (const [idx, step] of streamedSteps.entries()) {
+          if (step.type === "function_call" && step.id) {
+            const rawArgs = streamedArgChunks.get(idx);
+            if (rawArgs && rawArgs.trim()) {
+              streamedArgsByCallId.set(step.id, rawArgs);
+            }
+          }
+        }
+
+        const hydrateStreamedStep = (
+          idx: number,
+          step: Interactions.Step,
+          allowIndexFallback: boolean,
+        ): Interactions.Step => {
+          if (step.type !== "function_call") return step;
+          const hasArgs =
+            step.arguments &&
+            typeof step.arguments === "object" &&
+            !Array.isArray(step.arguments) &&
+            Object.keys(step.arguments).length > 0;
+          if (hasArgs) return step;
+          const rawArgs =
+            (step.id ? streamedArgsByCallId.get(step.id) : undefined) ??
+            (allowIndexFallback ? streamedArgChunks.get(idx) : undefined);
+          if (rawArgs && rawArgs.trim()) {
+            return {
+              ...step,
+              arguments: safeParseToolArgs(rawArgs),
+            };
+          }
+          return step;
+        };
+
         const steps =
           completedSteps.length > 0
-            ? completedSteps
+            ? completedSteps.map((step, idx) => hydrateStreamedStep(idx, step, false))
             : Array.from(streamedSteps.entries())
                 .sort(([a], [b]) => a - b)
-                .map(([, step]) => step);
+                .map(([idx, step]) => hydrateStreamedStep(idx, step, true));
 
         // Fallback text extraction if completed steps had text that wasn't emitted via delta
         if (!accumulatedText) {
@@ -404,6 +532,12 @@ function createGeminiInteractionRunner(apiKey: string, failFastOnRateLimit: bool
               }
             }
           }
+        }
+
+        // Guard against empty stream responses (no text and no function_call steps)
+        const hasFunctionCall = steps.some((s) => s.type === "function_call");
+        if (!accumulatedText.trim() && !hasFunctionCall) {
+          throw new Error(`EMPTY_MODEL_RESPONSE: Gemini (${model}) returned an empty response.`);
         }
 
         return { interactionId, steps, text: accumulatedText, usage };
@@ -524,6 +658,39 @@ function extractRetryAfterMs(res: Response, bodyText: string): number {
   return 2500;
 }
 
+function canonicalizeJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeJsonValue);
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const v = (value as Record<string, unknown>)[key];
+      if (v !== undefined) {
+        out[key] = canonicalizeJsonValue(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+function buildToolCallSignature(toolName: string, args: Record<string, unknown>): string {
+  return `${toolName}:${JSON.stringify(canonicalizeJsonValue(args))}`;
+}
+
+function buildDuplicateToolHint(toolName: string, priorIsError: boolean): string {
+  if (toolName === "add_to_cart") {
+    return priorIsError
+      ? "Duplicate add_to_cart call with identical arguments blocked in this turn. Do NOT retry this exact call. Pick a different verified safe dish_id from alternatives, or immediately summarize why no safe dish fits the user's diet, allergen, ETA, or budget constraints."
+      : "Duplicate add_to_cart call with identical arguments blocked in this turn. This exact item action already succeeded—do NOT call it again. Call preview_order or immediately summarize the cart and ask for confirmation.";
+  }
+  if (toolName === "search_restaurants") {
+    return "You already ran search_restaurants with these exact arguments in this turn. Do NOT re-search identically. Immediately summarize the results you already received (or clearly explain if no safe dish fits the user's diet, allergen, ETA, or budget constraints and offer closest safe alternatives).";
+  }
+  return `You already called ${toolName} with these exact arguments in this turn. Do NOT repeat identical tool calls. Immediately summarize the existing results for the user.`;
+}
+
 function safeParseToolArgs(raw: string): Record<string, unknown> {
   const trimmed = raw.trim();
   if (!trimmed) return {};
@@ -566,8 +733,7 @@ function createGroqInteractionRunner(apiKey: string, baseUrl: string): Interacti
           body: JSON.stringify({
             model,
             messages,
-            tools: openAiTools,
-            tool_choice: "auto",
+            ...(openAiTools.length > 0 ? { tools: openAiTools, tool_choice: "auto" } : {}),
             temperature: 0.2,
             stream: true,
             stream_options: { include_usage: true },
@@ -828,6 +994,13 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
     const maxRounds = config.agentMaxRounds;
     let previousInteractionId: string | undefined;
     let nextRoundInput: Interactions.Step[] = conversationSteps;
+    const executedCallsBySignature = new Map<
+      string,
+      { name: string; compactResult: string; isError: boolean; count: number }
+    >();
+    let searchCallCount = 0;
+    let duplicateOnlyStreak = 0;
+    let exhaustedWithToolCalls = false;
 
     for (let round = 0; round < maxRounds; round++) {
       onEvent({
@@ -866,13 +1039,17 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
             !opts.customInteractionRunner &&
             groqRunner !== null &&
             roundText.length === 0 &&
-            isRateLimitOrQuotaError(err);
+            (isRateLimitOrQuotaError(err) || isEmptyResponseError(err));
           if (!canFallback) {
             throw err;
           }
-          console.warn(
-            `[genie] Gemini (${config.geminiModel}) hit rate limit/quota; falling back to Groq (${config.groqModel}).`,
-          );
+          logger.warn("genie_provider_fallback", {
+            from_model: config.geminiModel,
+            to_model: config.groqModel,
+            reason: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+            user_id: user.id,
+            session_id: session.id,
+          });
           activeProvider = "groq";
           activeModel = config.groqModel;
           activeThinkingLevel = "none";
@@ -937,19 +1114,85 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
         (s): s is Interactions.FunctionCallStep => s.type === "function_call",
       );
 
+      // Guard against empty tool-call-free round leaving partial text or empty reply
+      if (functionCalls.length === 0 && !roundText.trim() && round > 0) {
+        exhaustedWithToolCalls = true;
+      }
+
       if (functionCalls.length === 0) {
         break;
       }
 
       const roundResults: Interactions.Step[] = [];
+      let roundDuplicateCount = 0;
 
-      // Execute each requested tool directly through /mcp
+      // Execute each requested tool directly through /mcp (suppressing duplicate identical calls in the same turn)
       for (const call of functionCalls) {
         const callId = call.id || `call_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const toolName = call.name;
         const toolArgs = (call.arguments && typeof call.arguments === "object"
           ? call.arguments
           : {}) as Record<string, unknown>;
+        const signature = buildToolCallSignature(toolName, toolArgs);
+        const priorCall = executedCallsBySignature.get(signature);
+
+        if (priorCall && (toolName === "search_restaurants" || toolName === "get_menu" || toolName === "add_to_cart" || toolName === "view_cart")) {
+          roundDuplicateCount += 1;
+          priorCall.count += 1;
+          const hint = buildDuplicateToolHint(toolName, priorCall.isError);
+          const duplicateIsError = toolName === "add_to_cart" || priorCall.isError;
+          logger.warn("genie_duplicate_tool_suppressed", {
+            tool: toolName,
+            arguments: toolArgs,
+            repeat_count: priorCall.count,
+            round: round + 1,
+            session_id: session.id,
+            user_id: user.id,
+          });
+
+          const dupPayload = duplicateIsError && toolName === "add_to_cart"
+            ? {
+                error: {
+                  code: "DUPLICATE_TOOL_CALL",
+                  message: hint,
+                },
+                hint,
+              }
+            : {
+                duplicate_call: true,
+                tool: toolName,
+                hint,
+                previous_result: priorCall.compactResult.slice(0, 1200),
+              };
+
+          const dupTrace: ToolTraceEntry = {
+            call_id: callId,
+            name: toolName,
+            arguments: toolArgs,
+            output: dupPayload,
+            is_error: duplicateIsError,
+            latency_ms: 0,
+            guardrail_blocked: false,
+            ...(duplicateIsError && toolName === "add_to_cart"
+              ? { blocked_code: "DUPLICATE_TOOL_CALL", blocked_message: hint }
+              : {}),
+            security_flags: [],
+            started_at: new Date().toISOString(),
+          };
+          toolTraces.push(dupTrace);
+          onEvent({ event: "tool_result", data: dupTrace });
+
+          const fnResultStep: Interactions.Step = {
+            type: "function_result",
+            call_id: callId,
+            name: toolName,
+            is_error: duplicateIsError,
+            result: JSON.stringify(dupPayload),
+          };
+          conversationSteps.push(fnResultStep);
+          roundResults.push(fnResultStep);
+          continue;
+        }
 
         onEvent({
           event: "status",
@@ -967,6 +1210,7 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
 
         const { trace, rawText, parsedOutput } = await mcp.callTool(callId, toolName, toolArgs);
         toolTraces.push(trace);
+        if (toolName === "search_restaurants") searchCallCount += 1;
 
         // Persist tool execution trace inside chat_messages
         saveChatMessage(db, session.id, "tool", {
@@ -1038,18 +1282,115 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
           }
         }
 
+        let compactResult = compactToolResultForLlm(toolName, parsedOutput, rawText, trace.is_error);
+        if (toolName === "search_restaurants" && searchCallCount >= 3 && !trace.is_error) {
+          try {
+            const parsed = JSON.parse(compactResult) as Record<string, unknown>;
+            parsed.loop_guard_hint =
+              "You have already run 3+ searches in this turn. Stop searching and immediately summarize the best safe options or clearly explain why no dish fits the strict budget/allergen/ETA constraints.";
+            compactResult = JSON.stringify(parsed);
+          } catch {
+            // Leave compactResult unchanged if not JSON
+          }
+        }
+
+        executedCallsBySignature.set(signature, {
+          name: toolName,
+          compactResult,
+          isError: trace.is_error,
+          count: 1,
+        });
+
         const fnResultStep: Interactions.Step = {
           type: "function_result",
           call_id: callId,
           name: toolName,
           is_error: trace.is_error,
-          result: compactToolResultForLlm(toolName, parsedOutput, rawText, trace.is_error),
+          result: compactResult,
         };
         conversationSteps.push(fnResultStep);
         roundResults.push(fnResultStep);
       }
 
+      if (roundDuplicateCount === functionCalls.length) {
+        duplicateOnlyStreak += 1;
+        if (duplicateOnlyStreak >= 2) {
+          logger.warn("genie_loop_break_duplicates", {
+            round: round + 1,
+            session_id: session.id,
+            user_id: user.id,
+          });
+          exhaustedWithToolCalls = true;
+          break;
+        }
+      } else {
+        duplicateOnlyStreak = 0;
+      }
+
+      if (round === maxRounds - 1) {
+        exhaustedWithToolCalls = true;
+      }
+
       nextRoundInput = roundResults;
+    }
+
+    // Final no-tool synthesis if max rounds (or duplicate streak) ended without a text reply
+    if (exhaustedWithToolCalls && !assistantFullText.trim() && !opts.customInteractionRunner) {
+      logger.warn("genie_final_summary_synthesis", {
+        session_id: session.id,
+        user_id: user.id,
+        tool_call_count: toolTraces.length,
+        model: activeModel,
+      });
+      const summaryPrompt: Interactions.Step = {
+        type: "user_input",
+        content: [
+          {
+            type: "text",
+            text: "Do NOT call any more tools. Based solely on the tool results already retrieved above, write a concise, honest final response directly addressing the user's request, diet/allergen safety, budget/ETA constraints, any unavailability, and next step.",
+          },
+        ],
+      };
+      conversationSteps.push(summaryPrompt);
+      const handleSummaryDelta = (delta: string) => {
+        assistantFullText += delta;
+        onEvent({ event: "text_delta", data: { delta } });
+      };
+      try {
+        const synthResult =
+          activeProvider === "gemini" && geminiRunner
+            ? await geminiRunner({
+                model: config.geminiModel,
+                thinkingLevel: config.geminiThinkingLevel,
+                systemInstruction,
+                tools: [],
+                input: previousInteractionId ? [...nextRoundInput, summaryPrompt] : conversationSteps,
+                previousInteractionId,
+                onTextDelta: handleSummaryDelta,
+              })
+            : groqRunner
+              ? await groqRunner({
+                  model: config.groqModel,
+                  thinkingLevel: "none",
+                  systemInstruction,
+                  tools: [],
+                  input: conversationSteps,
+                  onTextDelta: handleSummaryDelta,
+                })
+              : null;
+
+        if (synthResult) {
+          totalUsage.input_tokens += synthResult.usage.input_tokens ?? 0;
+          totalUsage.output_tokens += synthResult.usage.output_tokens ?? 0;
+          totalUsage.thinking_tokens += synthResult.usage.thinking_tokens ?? 0;
+          totalUsage.total_tokens += synthResult.usage.total_tokens ?? 0;
+        }
+      } catch (err) {
+        logger.error("genie_final_summary_failed", {
+          session_id: session.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
 
     if (!assistantFullText.trim()) {

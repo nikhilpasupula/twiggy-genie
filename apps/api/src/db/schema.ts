@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
   created_at            TEXT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_restaurants_city ON restaurants (city);
 CREATE INDEX IF NOT EXISTS idx_restaurants_city_cuisine_open ON restaurants (city, cuisine, is_open);
 CREATE INDEX IF NOT EXISTS idx_restaurants_city_rating ON restaurants (city, rating DESC);
 
@@ -143,6 +144,7 @@ CREATE TABLE IF NOT EXISTS orders (
   updated_at                  TEXT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders (user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_user_placed ON orders (user_id, placed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_active_sim ON orders (status, placed_at);
 
@@ -170,6 +172,7 @@ CREATE TABLE IF NOT EXISTS guardrail_audit_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_code ON guardrail_audit_logs (code, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_user_created ON guardrail_audit_logs (user_id, created_at DESC);
 
 -- 10. CHAT_SESSIONS & CHAT_MESSAGES (ready for Phase 4 Genie multi-turn memory)
 CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -180,6 +183,8 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
   updated_at      TEXT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_updated ON chat_sessions (user_id, updated_at DESC);
+
 CREATE TABLE IF NOT EXISTS chat_messages (
   id              TEXT PRIMARY KEY,
   session_id      TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
@@ -187,4 +192,6 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   content         TEXT NOT NULL,
   created_at      TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_session_created ON chat_messages (session_id, created_at);
 `;

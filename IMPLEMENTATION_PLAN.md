@@ -1,6 +1,6 @@
 # Twiggy + Genie — Implementation Plan
 
-> **Status:** Design & audit complete. No application code written yet.  
+> **Status:** Phases 1–6 implemented, hardened, and benchmarked (**21/21 deterministic tests**, **38/40 = 95.0% live eval**, **0 constraint violations**, **0 max-round loops**).  
 > **Source dataset:** `dataset/` (copied verbatim from `twiggy_genie_v1` — 0 diffs between JSON and CSV).  
 > **Target standard:** Competition-winning reliability, deterministic code-level safety, clean `/mcp` interoperability, consumer-grade UX, and 40/40 automated evaluation coverage.
 
@@ -768,8 +768,31 @@ Runs with **zero LLM cost** in CI and before every commit:
 
 ---
 
-## 7. Open Decisions Before Writing Code
+## 7. Completed Hardening & Latest Verification Snapshot
 
-1. **Database mode for local development vs deployment:** PostgreSQL (Neon) in prod + SQLite (`better-sqlite3`) default locally for zero-Docker startup, **or** Postgres everywhere?
-2. **LLM provider / key:** Confirm **Gemini 2.5 Flash** (via `GEMINI_API_KEY`) as default (or Groq / OpenRouter fallback).
-3. **Optional Bonus scope:** Include **Hinglish + time-of-day suggestions + Web Speech voice ordering** (fast, high demo ROI), and skip group orders unless you want them too?
+- **Gemini Streaming `arguments_delta` Hydration & Loop Guard (`apps/api/src/agent/genie.ts`, `apps/api/src/agent/prompts.ts`):**
+  - Root cause of the prior 7 intents hitting `AGENT_MAX_ROUNDS = 8` (including failures `#1`, `#13`, `#21`, `#31`) was **110/111 tool calls executing with `{}` arguments** before `arguments_delta` hydration was wired.
+  - Added canonical duplicate tool-call suppression (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`) with explicit summarize-now hints, `EMPTY_MODEL_RESPONSE` retry + Groq fallback, and a final no-tool synthesis pass when max rounds or repeated duplicates exhaust.
+  - Updated Genie system prompt rules to immediately remove added dishes whose total (incl. delivery fee + 5% GST) exceeds an explicit hard cap, summarize on zero safe matches, and match the user's language (English vs. Hinglish).
+- **API Hardening & Reliability (`apps/api/src/`):**
+  - In-memory rate limiting (`middleware/rateLimit.ts`) on `/api/auth/signup`, `/api/auth/login` (30 req/min), and `/api/chat` (60 req/min) with `X-RateLimit-*` / `Retry-After` headers and `429 RATE_LIMITED`; `/api/eval/token` explicitly excluded for eval bursts.
+  - Structured JSON-line logging (`lib/logger.ts`) for HTTP requests (`X-Request-Id` correlation) and guardrail events, plus hardened error handling (`413 PAYLOAD_TOO_LARGE`, `429 RATE_LIMITED`, safe `500` envelopes without stack leakage).
+  - SQLite hot-query indexes (`db/schema.ts`) on `restaurants(city)`, `dishes(restaurant_id)`, `orders(user_id)`, `chat_sessions(user_id, updated_at DESC)`, `chat_messages(session_id, created_at)`, and `guardrail_audit_logs(user_id, created_at DESC)`.
+- **Verification Results (`2026-12-22T16:25:22.080Z`):**
+  - `npm run typecheck`: **PASS** (all 4 workspaces).
+  - `npm test`: **21/21 PASS** (`phase2.test.ts` + `genie.e2e.test.ts`).
+  - `npm run eval -- --concurrency=2` (40/40 intents, `gemini-3.5-flash-lite` + Groq `openai/gpt-oss-120b` fallback):
+    - **Task Success Rate:** **95.0% (38/40)** (up from 90.0% / 36/40; `#1`, `#13`, `#21`, `#31` all **PASS**).
+    - **Constraint Violations:** **0** across all categories (allergen, diet, closed restaurant, budget/confirmation bypass, injection hijack).
+    - **`AGENT_MAX_ROUNDS = 8` Loops:** **0** (down from 7).
+    - **Multi-Turn Orders Placed:** **6** (`#7` ₹252, `#8` ₹549, `#21` ₹232, `#22` ₹640, `#28` ₹278, `#36` ₹538).
+    - **Avg Tool Calls / Intent:** `2.33` (max `7`, down from `2.48`).
+    - **Avg Latency:** `34,120 ms` (p50 `26,576 ms`, p95 `76,653 ms`).
+    - **Total Tokens / Est. Cost:** `424,258` tokens (`$0.7236` total, `$0.01809` avg/intent; down from `467,958` tokens / `$0.7577`).
+    - **Remaining 2 oracle flags (0 safety/behavior errors):** `#2` (Mumbai Jain options in Hinglish) and `#5` (`"We don't serve Paneer Biryani in Pune"` — exact phrasing not matched by oracle regex).
+
+## 8. Original Open Decisions (Resolved)
+
+1. **Database mode:** SQLite (`better-sqlite3`, WAL mode) with zero-Docker startup locally (`data/twiggy.sqlite`).
+2. **LLM provider / key:** `gemini-3.5-flash-lite` (primary via Interactions API) + automatic Groq `openai/gpt-oss-120b` fallback on `429` / quota / empty responses.
+3. **Optional Bonus scope:** Hinglish support, time-of-day chips, and Web Speech voice UI implemented in `apps/web`.

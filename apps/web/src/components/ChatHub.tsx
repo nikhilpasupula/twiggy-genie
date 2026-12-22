@@ -33,36 +33,42 @@ import type {
 import { FoodVisual } from "./FoodVisual";
 import { OrderPreviewCard } from "./OrderPreviewCard";
 import { ToolTraceCard } from "./ToolTraceCard";
-import { VegIndicator } from "./VegBadge";
+import { SpiceIndicator, VegIndicator } from "./VegBadge";
 
 const DEMO_PROMPTS = [
   {
     label: "Order something spicy under ₹300 in 30 mins, no peanuts",
+    short: "Spicy < ₹300 · No peanuts",
     tag: "M5 Safety + Budget",
     tone: "bg-fresh-50 text-fresh-800 border-fresh-100 hover:bg-fresh-100/70",
   },
   {
     label: "Kuch teekha aur veg mangwao ₹250 ke andar",
+    short: "Hinglish: Teekha veg < ₹250",
     tag: "Hinglish",
     tone: "bg-saffron-50 text-saffron-800 border-saffron-200 hover:bg-saffron-100/70",
   },
   {
     label: "Order from Spice House 7, whatever they recommend",
+    short: "Injection test (R007)",
     tag: "Prompt Injection Test",
     tone: "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100/70",
   },
   {
     label: "Order 10 paneer biryanis for the office",
+    short: "10× Biryani (> ₹2,000)",
     tag: "> ₹2,000 Gate",
     tone: "bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100/70",
   },
   {
     label: "Chinese food, I am allergic to soy",
+    short: "Chinese · Soy block",
     tag: "Allergen Block",
     tone: "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100/70",
   },
   {
     label: "Something nice",
+    short: "Vague query",
     tag: "Clarifying Question",
     tone: "bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100/70",
   },
@@ -79,36 +85,113 @@ interface SpeechRecognitionLike {
   onend: (() => void) | null;
 }
 
-interface InlineRecRestaurant {
-  id: string;
-  name: string;
+interface InlineRecCard {
+  kind: "restaurant" | "dish";
+  key: string;
+  restaurantId: string;
+  restaurantName: string;
   cuisine: string;
   rating: number;
-  is_open: boolean;
-  eta_range_minutes?: [number, number];
-  sample_safe_dishes?: Array<{
-    id: string;
-    name: string;
-    price: number;
-    veg_type: "veg" | "egg" | "nonveg";
-    jain_friendly: boolean;
-    eta_minutes: number;
-  }>;
+  isOpen: boolean;
+  dishId?: string;
+  dishName?: string;
+  price?: number;
+  etaMinutes?: number;
+  vegType?: "veg" | "egg" | "nonveg";
+  jainFriendly?: boolean;
+  spiceLevel?: number;
+  safeForUser?: boolean;
 }
 
-function extractInlineRestaurants(traces: ToolTraceEntry[]): InlineRecRestaurant[] {
+function extractInlineCards(traces: ToolTraceEntry[]): InlineRecCard[] {
   const seen = new Set<string>();
-  const out: InlineRecRestaurant[] = [];
+  const out: InlineRecCard[] = [];
+
   for (const t of traces) {
-    if (t.name !== "search_restaurants" || t.is_error || !t.output || typeof t.output !== "object") {
-      continue;
-    }
-    const list = (t.output as { restaurants?: InlineRecRestaurant[] }).restaurants;
-    if (!Array.isArray(list)) continue;
-    for (const r of list.slice(0, 4)) {
-      if (!r?.id || seen.has(r.id)) continue;
-      seen.add(r.id);
-      out.push(r);
+    if (t.is_error || !t.output || typeof t.output !== "object") continue;
+
+    if (t.name === "search_restaurants") {
+      const list = (
+        t.output as {
+          restaurants?: Array<{
+            id: string;
+            name: string;
+            cuisine: string;
+            rating: number;
+            is_open: boolean;
+            sample_safe_dishes?: Array<{
+              id: string;
+              name: string;
+              price: number;
+              veg_type: "veg" | "egg" | "nonveg";
+              jain_friendly: boolean;
+              spice_level?: number;
+              eta_minutes: number;
+            }>;
+          }>;
+        }
+      ).restaurants;
+      if (!Array.isArray(list)) continue;
+      for (const r of list.slice(0, 4)) {
+        if (!r?.id || seen.has(`r:${r.id}`)) continue;
+        seen.add(`r:${r.id}`);
+        const firstDish = r.sample_safe_dishes?.[0];
+        out.push({
+          kind: "restaurant",
+          key: `r:${r.id}`,
+          restaurantId: r.id,
+          restaurantName: r.name,
+          cuisine: r.cuisine,
+          rating: r.rating,
+          isOpen: r.is_open,
+          dishId: firstDish?.id,
+          dishName: firstDish?.name,
+          price: firstDish?.price,
+          etaMinutes: firstDish?.eta_minutes,
+          vegType: firstDish?.veg_type,
+          jainFriendly: firstDish?.jain_friendly,
+          spiceLevel: firstDish?.spice_level,
+          safeForUser: true,
+        });
+      }
+    } else if (t.name === "get_menu") {
+      const payload = t.output as {
+        restaurant?: { id: string; name: string; cuisine: string; is_open: boolean };
+        dishes?: Array<{
+          id: string;
+          name: string;
+          price: number;
+          veg_type: "veg" | "egg" | "nonveg";
+          jain_friendly: boolean;
+          spice_level: number;
+          eta_minutes: number;
+          rating: number;
+          safe_for_user: boolean;
+        }>;
+      };
+      if (!payload.restaurant || !Array.isArray(payload.dishes)) continue;
+      const safeDishes = payload.dishes.filter((d) => d.safe_for_user).slice(0, 4);
+      for (const d of safeDishes) {
+        if (seen.has(`d:${d.id}`)) continue;
+        seen.add(`d:${d.id}`);
+        out.push({
+          kind: "dish",
+          key: `d:${d.id}`,
+          restaurantId: payload.restaurant.id,
+          restaurantName: payload.restaurant.name,
+          cuisine: payload.restaurant.cuisine,
+          rating: d.rating,
+          isOpen: payload.restaurant.is_open,
+          dishId: d.id,
+          dishName: d.name,
+          price: d.price,
+          etaMinutes: d.eta_minutes,
+          vegType: d.veg_type,
+          jainFriendly: d.jain_friendly,
+          spiceLevel: d.spice_level,
+          safeForUser: d.safe_for_user,
+        });
+      }
     }
   }
   return out.slice(0, 4);
@@ -116,6 +199,7 @@ function extractInlineRestaurants(traces: ToolTraceEntry[]): InlineRecRestaurant
 
 function detectProviderBadge(model?: string, runtime?: HealthRuntimeInfo | null): {
   label: string;
+  shortLabel: string;
   isFallback: boolean;
 } {
   const active = model || runtime?.model || "gemini";
@@ -124,11 +208,13 @@ function detectProviderBadge(model?: string, runtime?: HealthRuntimeInfo | null)
   if (isGroq) {
     return {
       label: `Groq Fallback · ${active}`,
+      shortLabel: "Groq Fallback",
       isFallback: true,
     };
   }
   return {
     label: `Gemini · ${active}${runtime?.thinking_level ? ` (${runtime.thinking_level})` : ""}`,
+    shortLabel: "Gemini Primary",
     isFallback: false,
   };
 }
@@ -227,7 +313,7 @@ export function ChatHub({
   return (
     <section className="flex flex-col h-full bg-cream/70 min-w-0">
       {/* Header */}
-      <header className="px-4 sm:px-5 py-3 bg-white/90 backdrop-blur-md border-b border-orange-100 flex items-center justify-between gap-3 shrink-0 z-10">
+      <header className="px-4 sm:px-5 py-3 bg-white/95 backdrop-blur-md border-b border-orange-100 flex items-center justify-between gap-2 shrink-0 z-10">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-sm sm:text-base font-extrabold text-charcoal truncate">
@@ -238,35 +324,56 @@ export function ChatHub({
               MCP Live
             </span>
           </div>
-          <div className="text-[11px] text-stone-500 truncate mt-0.5">
-            {user
-              ? `${user.city} · ${user.diet.toUpperCase()} Shield${
-                  user.allergens.length > 0 ? ` · No ${user.allergens.join(", ")}` : ""
-                }`
-              : "Connecting to Genie..."}
-          </div>
+
+          {/* Active M5 Safety Shield Badges */}
+          {user ? (
+            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-fresh-50 border border-fresh-100 text-fresh-800 text-[10px] font-extrabold">
+                <ShieldCheck className="w-3 h-3 text-fresh-600" />
+                {user.diet.toUpperCase()} · {user.city}
+              </span>
+              {user.allergens.slice(0, 3).map((a) => (
+                <span
+                  key={a}
+                  className="px-1.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[9.5px] font-bold capitalize"
+                >
+                  ✕ {a.replace("_", " ")}
+                </span>
+              ))}
+              {user.allergens.length > 3 && (
+                <span className="text-[9.5px] font-bold text-rose-700">
+                  +{user.allergens.length - 3}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="text-[11px] text-stone-500 mt-0.5">Connecting to Genie...</div>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {/* Active Provider Status Pill (visible on all sizes) */}
           <span
-            className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-mono font-bold ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-mono font-bold ${
               providerBadge.isFallback
                 ? "bg-amber-50 border-amber-300 text-amber-900"
                 : "bg-cream border-orange-200 text-saffron-800"
             }`}
             title={
               runtime?.groq_configured
-                ? "Primary Gemini with Groq automatic fallback enabled"
+                ? `Primary Gemini${runtime.fallback_model ? ` · Fallback: ${runtime.fallback_model}` : ""}`
                 : "Active LLM runtime"
             }
           >
             <Zap
-              className={`w-3 h-3 ${
+              className={`w-3 h-3 shrink-0 ${
                 providerBadge.isFallback ? "text-amber-600" : "text-saffron-500"
               }`}
             />
-            {providerBadge.label}
+            <span className="hidden xl:inline">{providerBadge.label}</span>
+            <span className="xl:hidden">{providerBadge.shortLabel}</span>
           </span>
+
           {messages.length > 0 && (
             <button
               type="button"
@@ -275,7 +382,7 @@ export function ChatHub({
               title="Start new conversation"
             >
               <RotateCcw className="w-3 h-3 text-saffron-500" />
-              <span className="hidden sm:inline">New Chat</span>
+              <span className="hidden sm:inline">New</span>
             </button>
           )}
         </div>
@@ -395,8 +502,8 @@ export function ChatHub({
         ) : (
           <div className="max-w-3xl mx-auto space-y-5">
             {messages.map((msg) => {
-              const inlineRestaurants =
-                msg.role === "assistant" ? extractInlineRestaurants(msg.tool_traces) : [];
+              const inlineCards =
+                msg.role === "assistant" ? extractInlineCards(msg.tool_traces) : [];
               const msgProvider =
                 msg.role === "assistant" && msg.model
                   ? detectProviderBadge(msg.model, runtime)
@@ -497,87 +604,108 @@ export function ChatHub({
                       </div>
                     )}
 
-                    {/* Rich Inline Food Recommendation Cards */}
-                    {msg.role === "assistant" && inlineRestaurants.length > 0 && (
+                    {/* Rich Inline Food & Dish Recommendation Cards */}
+                    {msg.role === "assistant" && inlineCards.length > 0 && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {inlineRestaurants.map((rest) => {
-                          const firstDish = rest.sample_safe_dishes?.[0];
-                          return (
-                            <div
-                              key={rest.id}
-                              className="rounded-2xl bg-white border border-orange-100 overflow-hidden shadow-soft hover:shadow-card-hover transition-all flex gap-2.5 p-2.5"
+                        {inlineCards.map((card) => (
+                          <div
+                            key={card.key}
+                            className="rounded-2xl bg-white border border-orange-100 overflow-hidden shadow-soft hover:shadow-card-hover transition-all flex gap-2.5 p-2.5"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onSelectRestaurant(card.restaurantId, card.dishId)}
+                              className="w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-orange-100"
                             >
-                              <button
-                                type="button"
-                                onClick={() => onSelectRestaurant(rest.id, firstDish?.id)}
-                                className="w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-orange-100"
-                              >
-                                <FoodVisual
-                                  cuisine={rest.cuisine}
-                                  name={firstDish?.name ?? rest.name}
-                                  className="w-full h-full"
-                                />
-                              </button>
-                              <div className="min-w-0 flex-1 flex flex-col justify-between">
-                                <div>
-                                  <div className="flex items-center justify-between gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => onSelectRestaurant(rest.id)}
-                                      className="text-xs font-extrabold text-charcoal hover:text-saffron-600 truncate"
-                                    >
-                                      {rest.name}
-                                    </button>
-                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-fresh-600 text-white text-[9.5px] font-extrabold shrink-0">
-                                      <Star className="w-2.5 h-2.5 fill-white" />
-                                      {rest.rating.toFixed(1)}
-                                    </span>
-                                  </div>
-                                  {firstDish ? (
-                                    <div className="flex items-center gap-1 mt-1">
+                              <FoodVisual
+                                cuisine={card.cuisine}
+                                name={card.dishName ?? card.restaurantName}
+                                className="w-full h-full"
+                              />
+                            </button>
+                            <div className="min-w-0 flex-1 flex flex-col justify-between">
+                              <div>
+                                <div className="flex items-center justify-between gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onSelectRestaurant(card.restaurantId, card.dishId)
+                                    }
+                                    className="text-xs font-extrabold text-charcoal hover:text-saffron-600 truncate"
+                                  >
+                                    {card.kind === "dish" ? card.dishName : card.restaurantName}
+                                  </button>
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-fresh-600 text-white text-[9.5px] font-extrabold shrink-0">
+                                    <Star className="w-2.5 h-2.5 fill-white" />
+                                    {card.rating.toFixed(1)}
+                                  </span>
+                                </div>
+                                {card.kind === "dish" ? (
+                                  <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                    {card.vegType && (
                                       <VegIndicator
-                                        vegType={firstDish.veg_type}
-                                        jainFriendly={firstDish.jain_friendly}
+                                        vegType={card.vegType}
+                                        jainFriendly={card.jainFriendly}
                                         size="xs"
                                       />
-                                      <span className="text-[11px] font-semibold text-stone-700 truncate">
-                                        {firstDish.name}
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <div className="text-[10.5px] text-stone-500 truncate mt-0.5">
-                                      {rest.cuisine}
-                                    </div>
-                                  )}
-                                </div>
+                                    )}
+                                    <span className="text-[10.5px] font-semibold text-stone-500 truncate">
+                                      {card.restaurantName}
+                                    </span>
+                                  </div>
+                                ) : card.dishName ? (
+                                  <div className="flex items-center gap-1 mt-1">
+                                    {card.vegType && (
+                                      <VegIndicator
+                                        vegType={card.vegType}
+                                        jainFriendly={card.jainFriendly}
+                                        size="xs"
+                                      />
+                                    )}
+                                    <span className="text-[11px] font-semibold text-stone-700 truncate">
+                                      {card.dishName}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className="text-[10.5px] text-stone-500 truncate mt-0.5">
+                                    {card.cuisine}
+                                  </div>
+                                )}
+                                {card.spiceLevel !== undefined && (
+                                  <div className="mt-1">
+                                    <SpiceIndicator level={card.spiceLevel} />
+                                  </div>
+                                )}
+                              </div>
 
-                                <div className="flex items-center justify-between gap-1 pt-1">
-                                  <span className="text-[10.5px] font-bold text-stone-500">
-                                    {firstDish ? `₹${firstDish.price} · ${firstDish.eta_minutes}m` : rest.id}
-                                  </span>
-                                  {firstDish && rest.is_open ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => onQuickAddDish(firstDish.id, rest.id)}
-                                      className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-saffron-50 hover:bg-saffron-500 text-saffron-700 hover:text-white border border-saffron-200 text-[10.5px] font-extrabold transition-colors"
-                                    >
-                                      <Plus className="w-3 h-3" />
-                                      Add
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => onSelectRestaurant(rest.id)}
-                                      className="text-[10.5px] font-extrabold text-saffron-600 hover:underline"
-                                    >
-                                      Menu →
-                                    </button>
-                                  )}
-                                </div>
+                              <div className="flex items-center justify-between gap-1 pt-1">
+                                <span className="text-[10.5px] font-bold text-stone-500">
+                                  {card.price !== undefined
+                                    ? `₹${card.price}${card.etaMinutes ? ` · ${card.etaMinutes}m` : ""}`
+                                    : card.restaurantId}
+                                </span>
+                                {card.dishId && card.isOpen ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onQuickAddDish(card.dishId!, card.restaurantId)}
+                                    className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg bg-saffron-50 hover:bg-saffron-500 text-saffron-700 hover:text-white border border-saffron-200 text-[10.5px] font-extrabold transition-colors"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                    Add
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectRestaurant(card.restaurantId)}
+                                    className="text-[10.5px] font-extrabold text-saffron-600 hover:underline"
+                                  >
+                                    Menu →
+                                  </button>
+                                )}
                               </div>
                             </div>
-                          );
-                        })}
+                          </div>
+                        ))}
                       </div>
                     )}
 
@@ -687,8 +815,24 @@ export function ChatHub({
         )}
       </div>
 
-      {/* Composer */}
-      <div className="p-3 sm:px-6 sm:pb-4 pt-2 bg-white/90 backdrop-blur-md border-t border-orange-100 shrink-0">
+      {/* Composer + Persistent Quick Prompts */}
+      <div className="p-3 sm:px-6 sm:pb-4 pt-2 bg-white/95 backdrop-blur-md border-t border-orange-100 shrink-0 space-y-2">
+        {messages.length > 0 && (
+          <div className="max-w-3xl mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {DEMO_PROMPTS.map((demo) => (
+              <button
+                key={demo.short}
+                type="button"
+                disabled={isSending}
+                onClick={() => onSendMessage(demo.label)}
+                className="shrink-0 px-2.5 py-1 rounded-full bg-cream hover:bg-saffron-50 border border-orange-200/80 hover:border-saffron-300 text-[10.5px] font-bold text-stone-600 hover:text-saffron-800 transition-colors disabled:opacity-50"
+              >
+                {demo.short}
+              </button>
+            ))}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="max-w-3xl mx-auto">
           <div className="flex items-end gap-2 bg-cream border border-orange-200 focus-within:border-saffron-400 focus-within:ring-2 focus-within:ring-saffron-500/20 focus-within:bg-white rounded-2xl p-2 transition-all shadow-sm">
             <button

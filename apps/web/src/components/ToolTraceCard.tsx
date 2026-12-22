@@ -3,10 +3,12 @@
 import { useState } from "react";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
+  Copy,
   ShieldAlert,
   ShieldCheck,
   Wrench,
@@ -56,14 +58,57 @@ const TOOL_STYLES: Record<string, { badge: string; border: string; label: string
   },
 };
 
+function summarizeTrace(trace: ToolTraceEntry): string | null {
+  if (trace.guardrail_blocked || trace.is_error || !trace.output || typeof trace.output !== "object") {
+    return null;
+  }
+  const out = trace.output as Record<string, unknown>;
+  if (trace.name === "search_restaurants" && Array.isArray(out.restaurants)) {
+    const count = out.restaurants.length;
+    return `${count} kitchen${count === 1 ? "" : "s"}`;
+  }
+  if (trace.name === "get_menu" && Array.isArray(out.dishes)) {
+    const count = out.dishes.length;
+    return `${count} dish${count === 1 ? "" : "es"}`;
+  }
+  if ((trace.name === "add_to_cart" || trace.name === "view_cart") && typeof out.total === "number") {
+    const itemCount = Array.isArray(out.items) ? out.items.length : 0;
+    return `${itemCount} item${itemCount === 1 ? "" : "s"} · ₹${out.total}`;
+  }
+  if (trace.name === "preview_order" && out.cart_summary && typeof out.cart_summary === "object") {
+    const total = (out.cart_summary as { total?: number }).total;
+    if (typeof total === "number") return `Preview ₹${total}`;
+  }
+  if (trace.name === "place_order" && typeof out.order_id === "string") {
+    return out.order_id;
+  }
+  if (trace.name === "track_order" && typeof out.status === "string") {
+    return out.status;
+  }
+  return null;
+}
+
 export function ToolTraceCard({ trace }: { trace: ToolTraceEntry }) {
   const [expanded, setExpanded] = useState(
     trace.guardrail_blocked || trace.security_flags.length > 0,
   );
+  const [copied, setCopied] = useState<"args" | "output" | null>(null);
+
   const style = TOOL_STYLES[trace.name] ?? {
     badge: "bg-stone-100 text-stone-700 border-stone-200",
     border: "border-stone-200",
     label: trace.name,
+  };
+  const summary = summarizeTrace(trace);
+
+  const copyPayload = async (kind: "args" | "output", payload: unknown) => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+      setCopied(kind);
+      setTimeout(() => setCopied((prev) => (prev === kind ? null : prev)), 1500);
+    } catch {
+      // Clipboard unavailable in restricted contexts
+    }
   };
 
   return (
@@ -108,7 +153,7 @@ export function ToolTraceCard({ trace }: { trace: ToolTraceEntry }) {
           ) : (
             <span className="inline-flex items-center gap-1 text-fresh-700 font-bold text-[11px]">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              OK
+              OK{summary ? ` · ${summary}` : ""}
             </span>
           )}
 
@@ -127,7 +172,7 @@ export function ToolTraceCard({ trace }: { trace: ToolTraceEntry }) {
       </button>
 
       {expanded && (
-        <div className="border-t border-orange-100 bg-cream/60 px-3.5 py-3 space-y-2.5">
+        <div className="border-t border-orange-100 bg-cream/60 px-3.5 py-3 space-y-2.5 animate-fade-in">
           {trace.guardrail_blocked && trace.blocked_message && (
             <div className="text-[11px] font-semibold text-rose-800 bg-rose-100/80 border border-rose-200 rounded-xl px-3 py-2">
               {trace.blocked_message}
@@ -135,8 +180,25 @@ export function ToolTraceCard({ trace }: { trace: ToolTraceEntry }) {
           )}
 
           <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-stone-400 mb-1">
-              Sanitized Input Arguments
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-stone-400">
+                Sanitized Input Arguments
+              </span>
+              <button
+                type="button"
+                onClick={() => copyPayload("args", trace.arguments)}
+                className="inline-flex items-center gap-1 text-[10px] font-bold text-stone-500 hover:text-saffron-700"
+              >
+                {copied === "args" ? (
+                  <>
+                    <Check className="w-3 h-3 text-fresh-600" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" /> Copy
+                  </>
+                )}
+              </button>
             </div>
             <pre className="font-mono text-[10.5px] leading-relaxed bg-white border border-orange-100 rounded-xl p-2.5 overflow-x-auto max-h-40 text-charcoal">
               {JSON.stringify(trace.arguments, null, 2)}
@@ -144,8 +206,25 @@ export function ToolTraceCard({ trace }: { trace: ToolTraceEntry }) {
           </div>
 
           <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-stone-400 mb-1">
-              MCP Output Payload
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-stone-400">
+                MCP Output Payload
+              </span>
+              <button
+                type="button"
+                onClick={() => copyPayload("output", trace.output)}
+                className="inline-flex items-center gap-1 text-[10px] font-bold text-stone-500 hover:text-saffron-700"
+              >
+                {copied === "output" ? (
+                  <>
+                    <Check className="w-3 h-3 text-fresh-600" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" /> Copy
+                  </>
+                )}
+              </button>
             </div>
             <pre className="font-mono text-[10.5px] leading-relaxed bg-white border border-orange-100 rounded-xl p-2.5 overflow-x-auto max-h-56 text-charcoal">
               {JSON.stringify(trace.output, null, 2)}

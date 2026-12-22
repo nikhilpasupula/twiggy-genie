@@ -48,4 +48,8 @@ export const config = {
   // Two-phase confirmation
   previewTtlSeconds: parseIntEnv(process.env.PREVIEW_TTL_SECONDS, 300),
   highValueThresholdInr: parseIntEnv(process.env.HIGH_VALUE_THRESHOLD_INR, 2000),
+  // In-memory API rate limits (generous defaults; /api/eval/token excluded for eval bursts)
+  rateLimitWindowMs: parseIntEnv(process.env.RATE_LIMIT_WINDOW_MS, 60_000),
+  rateLimitAuthMax: parseIntEnv(process.env.RATE_LIMIT_AUTH_MAX, 30),
+  rateLimitChatMax: parseIntEnv(process.env.RATE_LIMIT_CHAT_MAX, 60),
 };

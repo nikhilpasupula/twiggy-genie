@@ -2,7 +2,9 @@ import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { config } from "./config.js";
 import { getDb } from "./db/index.js";
+import { makeId } from "./lib/crypto.js";
 import { AppError } from "./lib/errors.js";
+import { logger } from "./lib/logger.js";
 import { handleMcpMethodNotAllowed, handleMcpPost } from "./mcp/server.js";
 import { authRouter } from "./routes/authRoutes.js";
 import { cartRouter } from "./routes/cartRoutes.js";
@@ -28,10 +30,37 @@ export function createApp(options?: CreateAppOptions) {
         "Mcp-Session-Id",
         "Last-Event-ID",
         "Accept",
+        "X-Request-Id",
       ],
-      exposedHeaders: ["Mcp-Session-Id"],
+      exposedHeaders: ["Mcp-Session-Id", "X-Request-Id", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
     }),
   );
+
+  // Attach request ID + structured request logging
+  app.use((req, res, next) => {
+    const incoming = req.headers["x-request-id"];
+    const requestId =
+      typeof incoming === "string" && incoming.trim().length > 0 && incoming.trim().length <= 128
+        ? incoming.trim()
+        : makeId("req", 10);
+    res.locals.requestId = requestId;
+    res.setHeader("X-Request-Id", requestId);
+    const startMs = Date.now();
+
+    res.on("finish", () => {
+      const path = (req.originalUrl || req.url).split("?")[0];
+      if (path === "/api/health" && res.statusCode < 400) return;
+      logger.info("http_request", {
+        request_id: requestId,
+        method: req.method,
+        path,
+        status: res.statusCode,
+        duration_ms: Date.now() - startMs,
+        ...(req.user?.id ? { user_id: req.user.id } : {}),
+      });
+    });
+    next();
+  });
 
   app.use(express.json({ limit: "2mb" }));
 
@@ -84,26 +113,65 @@ export function createApp(options?: CreateAppOptions) {
 
   // 404 handler
   app.use((_req, res) => {
+    const requestId = typeof res.locals.requestId === "string" ? res.locals.requestId : undefined;
     res.status(404).json({
-      error: { code: "NOT_FOUND", message: "Route not found." },
+      error: {
+        code: "NOT_FOUND",
+        message: "Route not found.",
+        ...(requestId ? { request_id: requestId } : {}),
+      },
     });
   });
 
-  // Global error handler
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  // Global structured error handler
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const requestId = typeof res.locals.requestId === "string" ? res.locals.requestId : undefined;
     if (err instanceof AppError) {
-      res.status(err.statusCode).json(err.toJSON());
-      return;
-    }
-    if (err && typeof err === "object" && "type" in err && (err as { type?: string }).type === "entity.parse.failed") {
-      res.status(400).json({
-        error: { code: "BAD_REQUEST", message: "Malformed JSON request body." },
+      const payload = err.toJSON();
+      res.status(err.statusCode).json({
+        error: {
+          ...payload.error,
+          ...(requestId ? { request_id: requestId } : {}),
+        },
       });
       return;
     }
-    console.error("[api] unhandled error:", err);
+    if (err && typeof err === "object" && "type" in err) {
+      const errType = (err as { type?: string }).type;
+      if (errType === "entity.parse.failed") {
+        res.status(400).json({
+          error: {
+            code: "BAD_REQUEST",
+            message: "Malformed JSON request body.",
+            ...(requestId ? { request_id: requestId } : {}),
+          },
+        });
+        return;
+      }
+      if (errType === "entity.too.large") {
+        res.status(413).json({
+          error: {
+            code: "PAYLOAD_TOO_LARGE",
+            message: "Request body exceeds the 2MB limit.",
+            ...(requestId ? { request_id: requestId } : {}),
+          },
+        });
+        return;
+      }
+    }
+    logger.error("unhandled_api_error", {
+      request_id: requestId,
+      method: req.method,
+      path: (req.originalUrl || req.url).split("?")[0],
+      error_name: err instanceof Error ? err.name : "UnknownError",
+      error_message: err instanceof Error ? err.message : String(err),
+    });
     res.status(500).json({
-      error: { code: "INTERNAL_ERROR", message: "Internal server error." },
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "Internal server error.",
+        ...(requestId ? { request_id: requestId } : {}),
+      },
     });
   });
 

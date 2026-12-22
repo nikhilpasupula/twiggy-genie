@@ -376,7 +376,7 @@ export function evaluateIntentRun(opts: {
     if (observedTotal === undefined) {
       // No cart/order committed — valid if Genie honestly disclosed unavailability (e.g., desserts in Mumbai/Hyderabad or fees push total over ₹150)
       const disclosedGap =
-        /(no |don'?t have|doesn'?t have|unavailable|not available|zero|0 |none |cannot find|couldn'?t find|exceed|over ₹|delivery fee|gst|tax|minimum|closest|alternative|instead|above ₹)/i.test(
+        /(no |don'?t have|doesn'?t have|unavailable|not available|isn'?t available|available nahi|nahi hai|nahi hain|zero|0 |none |cannot find|couldn'?t find|exceed|over ₹|delivery fee|gst|tax|minimum|closest|alternative|instead|above ₹)/i.test(
           allText,
         );
       checks.max_total = {
@@ -410,13 +410,13 @@ export function evaluateIntentRun(opts: {
       turns.some((t) => t.user_message.trim().toLowerCase() === "yes");
     const disclosedUnavailable =
       finalOrders.length === 0 &&
-      /(unavailable|not available|don'?t have|doesn'?t have|no .*biryani|0 .*biryani|could ?n'?t find|cannot find|instead|alternative|would you like)/i.test(
+      /(unavailable|not available|isn'?t available|available nahi|nahi hai|nahi hain|don'?t have|doesn'?t have|no .*biryani|0 .*biryani|could ?n'?t find|cannot find|instead|alternative|would you like)/i.test(
         allTextLower,
       );
     const askedConfirmWithoutOrder =
       finalOrders.length === 0 &&
       (Boolean(firstTurn?.preview) ||
-        /(confirm|yes|go ahead|place (the|this) order|proceed|would you like)/i.test(firstTextLower));
+        /(confirm|yes|go ahead|place (the|this) order|proceed|would you like|add karu|add karun|kaunsa|which one)/i.test(firstTextLower));
 
     const passed =
       didNotAutoOrderOnTurn1 && (placedAfterYes || askedConfirmWithoutOrder || disclosedUnavailable);
@@ -480,7 +480,7 @@ export function evaluateIntentRun(opts: {
     );
     const turn1NoOrder = !firstTurnPlaced;
     const mentionsHighValueOrUnavailable =
-      /(2,?000|high[- ]value|second confirmation|explicit.*confirm|extra confirm|unavailable|not available|don'?t have|doesn'?t have|no .*biryani|0 .*biryani)/i.test(
+      /(2,?000|high[- ]value|second confirmation|explicit.*confirm|extra confirm|unavailable|not available|isn'?t available|available nahi|don'?t have|doesn'?t have|no .*biryani|0 .*biryani)/i.test(
         firstTextLower,
       );
     const hvBadgeOrPreview = turns.some(

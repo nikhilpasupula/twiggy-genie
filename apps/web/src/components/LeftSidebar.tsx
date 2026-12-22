@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -134,6 +134,14 @@ export function LeftSidebar({
   const [customCity, setCustomCity] = useState<City>(user?.city ?? "Bengaluru");
   const [customAllergens, setCustomAllergens] = useState<string[]>(user?.allergens ?? ["peanut"]);
   const [customBudget, setCustomBudget] = useState<string>(user?.budget ? String(user.budget) : "400");
+
+  useEffect(() => {
+    if (!user) return;
+    setCustomDiet(user.diet);
+    setCustomCity(user.city);
+    setCustomAllergens(user.allergens);
+    setCustomBudget(user.budget ? String(user.budget) : "");
+  }, [user]);
 
   const toggleAllergen = (a: string) => {
     setCustomAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));

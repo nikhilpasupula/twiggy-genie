@@ -3,6 +3,7 @@
 import { Clock, MapPin, ShieldCheck, Star } from "lucide-react";
 import type { CatalogRestaurant } from "@/lib/types";
 import { FoodVisual } from "./FoodVisual";
+import { VegIndicator } from "./VegBadge";
 
 function priceBandLabel(band: number): string {
   const clamped = Math.max(1, Math.min(4, Math.round(band || 2)));
@@ -12,9 +13,11 @@ function priceBandLabel(band: number): string {
 export function RestaurantCard({
   restaurant,
   onSelect,
+  onSelectDish,
 }: {
   restaurant: CatalogRestaurant;
   onSelect: (restaurantId: string) => void;
+  onSelectDish?: (restaurantId: string, dishId: string) => void;
 }) {
   const etaText =
     restaurant.eta_range_minutes && restaurant.eta_range_minutes.length === 2
@@ -23,14 +26,16 @@ export function RestaurantCard({
         : `${restaurant.eta_range_minutes[0]}–${restaurant.eta_range_minutes[1]} min`
       : `${restaurant.travel_minutes + 15} min`;
 
+  const previewDishes = restaurant.sample_safe_dishes?.slice(0, 2) ?? [];
+
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(restaurant.id)}
-      className="group w-full text-left bg-white rounded-2xl border border-orange-100/90 overflow-hidden shadow-soft hover:shadow-card-hover hover:-translate-y-0.5 transition-all duration-200 flex flex-col"
-    >
+    <div className="group w-full text-left bg-white rounded-2xl border border-orange-100/90 overflow-hidden shadow-soft hover:shadow-card-hover hover:-translate-y-0.5 transition-all duration-200 flex flex-col">
       {/* Visual Header */}
-      <div className="relative overflow-hidden">
+      <button
+        type="button"
+        onClick={() => onSelect(restaurant.id)}
+        className="relative overflow-hidden text-left block w-full"
+      >
         <FoodVisual
           cuisine={restaurant.cuisine}
           name={restaurant.name}
@@ -38,6 +43,9 @@ export function RestaurantCard({
             !restaurant.is_open ? "grayscale opacity-75" : ""
           }`}
         />
+
+        {/* Subtle bottom scrim for crisp badge contrast */}
+        <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/25 to-transparent pointer-events-none" />
 
         {/* Top-left status badge */}
         <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
@@ -72,11 +80,15 @@ export function RestaurantCard({
         <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-charcoal/70 text-white font-mono text-[9.5px] font-semibold backdrop-blur-sm">
           {restaurant.id}
         </span>
-      </div>
+      </button>
 
       {/* Body */}
       <div className="p-3.5 flex-1 flex flex-col gap-2">
-        <div className="flex items-start justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => onSelect(restaurant.id)}
+          className="flex items-start justify-between gap-2 text-left w-full"
+        >
           <div className="min-w-0">
             <h3 className="text-sm font-extrabold text-charcoal truncate group-hover:text-saffron-600 transition-colors">
               {restaurant.name}
@@ -89,9 +101,34 @@ export function RestaurantCard({
             <Star className="w-3 h-3 fill-white" />
             {restaurant.rating.toFixed(1)}
           </span>
-        </div>
+        </button>
 
-        <div className="flex items-center justify-between text-[11px] text-stone-500 pt-1 border-t border-stone-100 mt-auto">
+        {/* Compact safe dish preview chips */}
+        {previewDishes.length > 0 && (
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {previewDishes.map((dish) => (
+              <button
+                key={dish.id}
+                type="button"
+                onClick={() =>
+                  onSelectDish ? onSelectDish(restaurant.id, dish.id) : onSelect(restaurant.id)
+                }
+                className="inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-lg bg-cream hover:bg-saffron-50 border border-orange-100 hover:border-saffron-200 text-[10px] font-semibold text-stone-700 transition-colors"
+                title={`View ${dish.name} (₹${dish.price})`}
+              >
+                <VegIndicator vegType={dish.veg_type} jainFriendly={false} size="xs" />
+                <span className="truncate max-w-[115px]">{dish.name}</span>
+                <span className="font-extrabold text-saffron-700 shrink-0">₹{dish.price}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => onSelect(restaurant.id)}
+          className="flex items-center justify-between text-[11px] text-stone-500 pt-1.5 border-t border-stone-100 mt-auto w-full"
+        >
           <span className="inline-flex items-center gap-1">
             <MapPin className="w-3 h-3 text-saffron-500" />
             {restaurant.distance_km} km
@@ -100,8 +137,8 @@ export function RestaurantCard({
           <span className="font-semibold text-fresh-700">
             {restaurant.matching_dish_count} safe dish{restaurant.matching_dish_count === 1 ? "" : "es"}
           </span>
-        </div>
+        </button>
       </div>
-    </button>
+    </div>
   );
 }

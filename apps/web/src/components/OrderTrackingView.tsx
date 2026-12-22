@@ -15,6 +15,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { ORDER_STEPS, type OrderStatus, type TrackedOrder } from "@/lib/types";
+import { formatOrderDate, formatOrderTime } from "@/lib/format";
 import { FoodVisual } from "./FoodVisual";
 
 const STEP_DETAILS: Record<
@@ -53,18 +54,6 @@ const STEP_DETAILS: Record<
   },
 };
 
-function formatTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString("en-IN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-  } catch {
-    return "";
-  }
-}
-
 export function OrderTrackingView({
   orders,
   trackedOrder,
@@ -85,6 +74,9 @@ export function OrderTrackingView({
   onBrowseFood: () => void;
 }) {
   const [tick, setTick] = useState(0);
+  const [historyFilter, setHistoryFilter] = useState<"all" | "active" | "delivered" | "cancelled">(
+    "all",
+  );
 
   useEffect(() => {
     if (
@@ -110,6 +102,12 @@ export function OrderTrackingView({
   }
 
   const currentStepIdx = trackedOrder ? ORDER_STEPS.indexOf(trackedOrder.status) : -1;
+  const filteredOrders = orders.filter((o) => {
+    if (historyFilter === "active") return o.status !== "DELIVERED" && o.status !== "CANCELLED";
+    if (historyFilter === "delivered") return o.status === "DELIVERED";
+    if (historyFilter === "cancelled") return o.status === "CANCELLED";
+    return true;
+  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 animate-fade-in-up">
@@ -291,7 +289,7 @@ export function OrderTrackingView({
                           {STEP_DETAILS[evt.status]?.label ?? evt.status}
                         </span>
                         <span className="font-mono text-xs text-stone-400">
-                          {formatTime(evt.emitted_at)}
+                          {formatOrderTime(evt.emitted_at)}
                         </span>
                       </div>
                       <p className="text-xs text-stone-500 mt-0.5">{evt.message}</p>
@@ -353,44 +351,75 @@ export function OrderTrackingView({
 
             {orders.length > 0 && (
               <div className="rounded-3xl bg-white border border-orange-100 p-5 shadow-soft space-y-3">
-                <h3 className="text-sm font-extrabold text-charcoal">All Orders ({orders.length})</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-charcoal">
+                    Order History ({orders.length})
+                  </h3>
+                </div>
+
+                {/* History filter pills */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {(["all", "active", "delivered", "cancelled"] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setHistoryFilter(tab)}
+                      className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold capitalize border transition-colors shrink-0 ${
+                        historyFilter === tab
+                          ? "bg-saffron-500 text-white border-saffron-500"
+                          : "bg-cream text-stone-600 border-orange-100 hover:border-saffron-300"
+                      }`}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                  {orders.map((o) => {
-                    const active = o.order_id === trackedOrder.order_id;
-                    return (
-                      <button
-                        key={o.order_id}
-                        type="button"
-                        onClick={() => onSelectOrder(o.order_id)}
-                        className={`w-full p-3 rounded-2xl border text-left transition-all ${
-                          active
-                            ? "bg-saffron-50 border-saffron-300 shadow-sm"
-                            : "bg-cream/50 border-orange-100 hover:bg-cream"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-extrabold text-charcoal truncate">
-                            {o.restaurant.name}
-                          </span>
-                          <span
-                            className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                              o.status === "DELIVERED"
-                                ? "bg-fresh-100 text-fresh-800"
-                                : o.status === "CANCELLED"
-                                  ? "bg-rose-100 text-rose-700"
-                                  : "bg-saffron-100 text-saffron-800"
-                            }`}
-                          >
-                            {o.status}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] text-stone-500 mt-1">
-                          <span className="font-mono">{o.order_id}</span>
-                          <span className="font-extrabold text-charcoal">₹{o.total}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
+                  {filteredOrders.length === 0 ? (
+                    <div className="text-center text-xs text-stone-400 py-5">
+                      No {historyFilter} orders.
+                    </div>
+                  ) : (
+                    filteredOrders.map((o) => {
+                      const active = o.order_id === trackedOrder.order_id;
+                      return (
+                        <button
+                          key={o.order_id}
+                          type="button"
+                          onClick={() => onSelectOrder(o.order_id)}
+                          className={`w-full p-3 rounded-2xl border text-left transition-all ${
+                            active
+                              ? "bg-saffron-50 border-saffron-300 shadow-sm"
+                              : "bg-cream/50 border-orange-100 hover:bg-cream"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-charcoal truncate">
+                              {o.restaurant.name}
+                            </span>
+                            <span
+                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+                                o.status === "DELIVERED"
+                                  ? "bg-fresh-100 text-fresh-800"
+                                  : o.status === "CANCELLED"
+                                    ? "bg-rose-100 text-rose-700"
+                                    : "bg-saffron-100 text-saffron-800"
+                              }`}
+                            >
+                              {o.status}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-stone-500 mt-1 gap-2">
+                            <span className="font-mono truncate">
+                              {o.order_id} · {formatOrderDate(o.placed_at)}
+                            </span>
+                            <span className="font-extrabold text-charcoal shrink-0">₹{o.total}</span>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
               </div>
             )}

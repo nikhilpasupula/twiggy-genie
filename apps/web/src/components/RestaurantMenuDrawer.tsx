@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
+  Info,
   Loader2,
   MapPin,
   Minus,
@@ -13,10 +14,14 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  ShoppingBag,
+  Sparkles,
   Star,
+  UtensilsCrossed,
   X,
 } from "lucide-react";
 import { ApiError, addCartItemApi, fetchRestaurantMenu } from "@/lib/api";
+import { deriveDishCulinaryProfile, stripUntrustedWrapper } from "@/lib/format";
 import type {
   CartSnapshot,
   CatalogMenuDish,
@@ -40,12 +45,16 @@ interface ConflictPrompt {
   message: string;
 }
 
+type MenuFilterPill = "all" | "safe" | "jain" | "veg" | "mild" | "spicy";
+
 export function RestaurantMenuDrawer({
   restaurantId,
   focusDishId,
   token,
   user,
+  cart,
   onClose,
+  onOpenCart,
   onCartUpdated,
   onNotify,
 }: {
@@ -53,7 +62,9 @@ export function RestaurantMenuDrawer({
   focusDishId?: string;
   token: string | null;
   user: UserProfile | null;
+  cart?: CartSnapshot | null;
   onClose: () => void;
+  onOpenCart?: () => void;
   onCartUpdated: (cart: CartSnapshot) => void;
   onNotify: (text: string, tone?: "ok" | "error") => void;
 }) {
@@ -62,7 +73,7 @@ export function RestaurantMenuDrawer({
   const [error, setError] = useState<string | null>(null);
 
   const [menuSearch, setMenuSearch] = useState("");
-  const [safeOnly, setSafeOnly] = useState(false);
+  const [filterPill, setFilterPill] = useState<MenuFilterPill>("all");
   const [selectedDish, setSelectedDish] = useState<CatalogMenuDish | null>(null);
   const [detailQty, setDetailQty] = useState(1);
 
@@ -77,6 +88,8 @@ export function RestaurantMenuDrawer({
       setSelectedDish(null);
       setBlockedFeedback(null);
       setConflictPrompt(null);
+      setMenuSearch("");
+      setFilterPill("all");
       return;
     }
 
@@ -166,7 +179,11 @@ export function RestaurantMenuDrawer({
   };
 
   const filteredDishes = (menuData?.dishes ?? []).filter((d) => {
-    if (safeOnly && !d.safe_for_user) return false;
+    if (filterPill === "safe" && !d.safe_for_user) return false;
+    if (filterPill === "jain" && !d.jain_friendly) return false;
+    if (filterPill === "veg" && d.veg_type !== "veg") return false;
+    if (filterPill === "mild" && d.spice_level > 1) return false;
+    if (filterPill === "spicy" && d.spice_level < 3) return false;
     if (menuSearch.trim()) {
       const q = menuSearch.toLowerCase();
       return (
@@ -179,6 +196,20 @@ export function RestaurantMenuDrawer({
   });
 
   const rest = menuData?.restaurant;
+  const cleanDescription = stripUntrustedWrapper(rest?.description_safe);
+  const cartItemCount = cart?.items.reduce((sum, i) => sum + i.quantity, 0) ?? 0;
+
+  const selectedProfile =
+    selectedDish && rest ? deriveDishCulinaryProfile(selectedDish, rest.cuisine) : null;
+
+  const menuPills: Array<{ id: MenuFilterPill; label: string }> = [
+    { id: "all", label: `All (${menuData?.dishes.length ?? 0})` },
+    { id: "safe", label: "Safe Only" },
+    { id: "veg", label: "Veg" },
+    { id: "jain", label: "Jain" },
+    { id: "mild", label: "Mild (0–1)" },
+    { id: "spicy", label: "Spicy (3+)" },
+  ];
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -204,7 +235,8 @@ export function RestaurantMenuDrawer({
                 Back to Menu
               </button>
             ) : (
-              <span className="text-xs font-extrabold uppercase tracking-wider text-saffron-600">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-saffron-600 inline-flex items-center gap-1.5">
+                <UtensilsCrossed className="w-3.5 h-3.5" />
                 Restaurant Menu &amp; M5 Check
               </span>
             )}
@@ -239,19 +271,24 @@ export function RestaurantMenuDrawer({
                   cuisine={rest.cuisine}
                   name={selectedDish.name}
                   categories={selectedDish.categories}
-                  className="h-56 w-full"
+                  className="h-60 w-full"
                   showTag
                 />
-                <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-charcoal/80 text-white font-mono text-[11px] font-bold">
+                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/25 to-transparent pointer-events-none" />
+                <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-charcoal/80 text-white font-mono text-[11px] font-bold backdrop-blur-sm">
                   {selectedDish.id}
                 </span>
                 <span className="absolute top-3 right-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-fresh-600 text-white text-xs font-extrabold shadow-sm">
                   <Star className="w-3.5 h-3.5 fill-white" />
                   {selectedDish.rating.toFixed(1)}
                 </span>
+                <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/95 text-charcoal text-[11px] font-extrabold shadow-sm">
+                  <Clock className="w-3.5 h-3.5 text-saffron-500" />
+                  {selectedDish.eta_minutes} min ETA
+                </span>
               </div>
 
-              <div className="p-5 space-y-5">
+              <div className="p-5 space-y-4">
                 {/* Title & Diet */}
                 <div className="space-y-2">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -263,6 +300,11 @@ export function RestaurantMenuDrawer({
                     />
                     <span className="text-xs font-semibold text-stone-400">·</span>
                     <span className="text-xs font-bold text-stone-500">{rest.name}</span>
+                    {!rest.is_open && (
+                      <span className="px-2 py-0.5 rounded-full bg-charcoal text-white text-[10px] font-extrabold">
+                        Kitchen Closed
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-start justify-between gap-3">
                     <h2 className="text-xl sm:text-2xl font-extrabold text-charcoal leading-tight">
@@ -283,8 +325,8 @@ export function RestaurantMenuDrawer({
                     </div>
                     <p className="text-xs text-rose-700 font-semibold leading-relaxed">
                       Blocked for your active profile ({user?.diet.toUpperCase()}):{" "}
-                      {selectedDish.blocked_reasons.join(", ")}. You can still click Add below to
-                      verify the live backend M5 hard block.
+                      {selectedDish.blocked_reasons.join(", ")}. You can click Add below to verify
+                      the live backend M5 hard block.
                     </p>
                   </div>
                 ) : (
@@ -324,6 +366,34 @@ export function RestaurantMenuDrawer({
                       >
                         Cancel
                       </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Description & Key Ingredient Highlights */}
+                {selectedProfile && (
+                  <div className="rounded-2xl bg-white border border-orange-100 p-4 space-y-3">
+                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-stone-400">
+                      <Sparkles className="w-3.5 h-3.5 text-saffron-500" />
+                      Dish Description &amp; Culinary Notes
+                    </div>
+                    <p className="text-xs sm:text-[13px] text-stone-700 leading-relaxed">
+                      {selectedProfile.summary}
+                    </p>
+                    <div className="space-y-1.5">
+                      <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-stone-400">
+                        Typical Key Elements
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedProfile.keyElements.map((el) => (
+                          <span
+                            key={el}
+                            className="px-2.5 py-1 rounded-full bg-cream border border-orange-100 text-[11px] font-semibold text-stone-700"
+                          >
+                            {el}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -396,7 +466,7 @@ export function RestaurantMenuDrawer({
                   {selectedDish.categories.length > 0 && (
                     <div className="pt-2 border-t border-stone-100">
                       <div className="text-[11px] font-extrabold uppercase tracking-wider text-stone-400 mb-1.5">
-                        Categories
+                        Dietary &amp; Cuisine Tags
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {selectedDish.categories.map((c) => (
@@ -418,7 +488,8 @@ export function RestaurantMenuDrawer({
                     <button
                       type="button"
                       onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
-                      className="w-10 h-11 flex items-center justify-center text-saffron-600 hover:bg-saffron-50"
+                      className="w-10 h-12 flex items-center justify-center text-saffron-600 hover:bg-saffron-50"
+                      aria-label="Decrease quantity"
                     >
                       <Minus className="w-4 h-4" />
                     </button>
@@ -428,7 +499,8 @@ export function RestaurantMenuDrawer({
                     <button
                       type="button"
                       onClick={() => setDetailQty((q) => Math.min(20, q + 1))}
-                      className="w-10 h-11 flex items-center justify-center text-saffron-600 hover:bg-saffron-50"
+                      className="w-10 h-12 flex items-center justify-center text-saffron-600 hover:bg-saffron-50"
+                      aria-label="Increase quantity"
                     >
                       <Plus className="w-4 h-4" />
                     </button>
@@ -438,7 +510,7 @@ export function RestaurantMenuDrawer({
                     type="button"
                     disabled={addingDishId === selectedDish.id}
                     onClick={() => handleAddToCart(selectedDish, detailQty)}
-                    className={`flex-1 h-11 rounded-2xl text-white text-sm font-extrabold flex items-center justify-center gap-2 transition-all shadow-glow disabled:opacity-60 ${
+                    className={`flex-1 h-12 rounded-2xl text-white text-sm font-extrabold flex items-center justify-center gap-2 transition-all shadow-glow disabled:opacity-60 ${
                       !selectedDish.safe_for_user
                         ? "bg-rose-600 hover:bg-rose-700"
                         : "bg-saffron-500 hover:bg-saffron-600"
@@ -464,7 +536,8 @@ export function RestaurantMenuDrawer({
             /* Full Restaurant Menu List */
             <div className="pb-8">
               <div className="relative">
-                <FoodVisual cuisine={rest.cuisine} name={rest.name} className="h-40 w-full" />
+                <FoodVisual cuisine={rest.cuisine} name={rest.name} className="h-44 w-full" />
+                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/30 to-transparent pointer-events-none" />
                 <div className="absolute top-3 left-3 flex items-center gap-1.5">
                   <span
                     className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold shadow-sm ${
@@ -484,7 +557,7 @@ export function RestaurantMenuDrawer({
               </div>
 
               <div className="p-5 space-y-4">
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <h2 className="text-xl sm:text-2xl font-extrabold text-charcoal">{rest.name}</h2>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-stone-500">
                     <span>{rest.cuisine}</span>
@@ -499,6 +572,12 @@ export function RestaurantMenuDrawer({
                       {rest.open_hours}
                     </span>
                   </div>
+                  {cleanDescription && (
+                    <div className="flex items-start gap-1.5 text-xs text-stone-600 pt-1 leading-relaxed">
+                      <Info className="w-3.5 h-3.5 text-stone-400 shrink-0 mt-0.5" />
+                      <span>{cleanDescription}</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Restaurant warnings (Closed / Injection Neutralized) */}
@@ -574,144 +653,189 @@ export function RestaurantMenuDrawer({
                   </div>
                 )}
 
-                {/* Search & Safe toggle */}
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 flex items-center gap-2 bg-white border border-orange-200 rounded-xl px-3 py-2">
-                    <Search className="w-3.5 h-3.5 text-stone-400" />
-                    <input
-                      type="text"
-                      value={menuSearch}
-                      onChange={(e) => setMenuSearch(e.target.value)}
-                      placeholder="Filter dishes or dish_id..."
-                      className="flex-1 bg-transparent text-xs font-medium text-charcoal focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSafeOnly((v) => !v)}
-                    className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors shrink-0 ${
-                      safeOnly
-                        ? "bg-fresh-600 text-white border-fresh-600"
-                        : "bg-white text-stone-600 border-stone-200 hover:border-fresh-400"
-                    }`}
-                  >
-                    Safe Only
-                  </button>
+                {/* Search */}
+                <div className="flex items-center gap-2 bg-white border border-orange-200 focus-within:border-saffron-400 focus-within:ring-2 focus-within:ring-saffron-500/20 rounded-xl px-3 py-2.5 transition-all">
+                  <Search className="w-3.5 h-3.5 text-saffron-500 shrink-0" />
+                  <input
+                    type="text"
+                    value={menuSearch}
+                    onChange={(e) => setMenuSearch(e.target.value)}
+                    placeholder="Filter dishes by name, category, or dish_id..."
+                    className="flex-1 bg-transparent text-xs font-medium text-charcoal focus:outline-none"
+                  />
+                  {menuSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setMenuSearch("")}
+                      className="text-stone-400 hover:text-charcoal"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Quick Menu Filter Pills */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {menuPills.map((pill) => {
+                    const active = filterPill === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setFilterPill(pill.id)}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 transition-all ${
+                          active
+                            ? pill.id === "safe"
+                              ? "bg-fresh-600 text-white border-fresh-600"
+                              : "bg-saffron-500 text-white border-saffron-500"
+                            : "bg-white text-stone-600 border-stone-200 hover:border-saffron-300"
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* Dish list */}
                 <div className="space-y-2.5">
-                  {filteredDishes.map((dish) => {
-                    const busy = addingDishId === dish.id;
-                    const justAdded = lastAddedDishId === dish.id;
-                    return (
-                      <div
-                        key={dish.id}
-                        className={`rounded-2xl bg-white border p-3.5 flex items-center gap-3 shadow-soft transition-all ${
-                          dish.safe_for_user
-                            ? "border-orange-100 hover:border-saffron-300"
-                            : "border-rose-200 bg-rose-50/30"
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedDish(dish);
-                            setDetailQty(1);
-                          }}
-                          className="w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-orange-100"
+                  {filteredDishes.length === 0 ? (
+                    <div className="rounded-2xl bg-white border border-orange-100 p-8 text-center text-xs text-stone-500">
+                      No dishes match your filter inside this menu.
+                    </div>
+                  ) : (
+                    filteredDishes.map((dish) => {
+                      const busy = addingDishId === dish.id;
+                      const justAdded = lastAddedDishId === dish.id;
+                      return (
+                        <div
+                          key={dish.id}
+                          className={`rounded-2xl bg-white border p-3.5 flex items-center gap-3 shadow-soft transition-all ${
+                            dish.safe_for_user
+                              ? "border-orange-100 hover:border-saffron-300"
+                              : "border-rose-200 bg-rose-50/30"
+                          }`}
                         >
-                          <FoodVisual
-                            cuisine={rest.cuisine}
-                            name={dish.name}
-                            categories={dish.categories}
-                            className="w-full h-full"
-                          />
-                        </button>
-
-                        <div className="flex-1 min-w-0 space-y-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <VegIndicator
-                              vegType={dish.veg_type}
-                              jainFriendly={dish.jain_friendly}
-                              size="xs"
-                            />
-                            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 font-semibold">
-                              {dish.id}
-                            </span>
-                            {!dish.safe_for_user && (
-                              <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9.5px] font-extrabold uppercase">
-                                Blocked
-                              </span>
-                            )}
-                          </div>
-
                           <button
                             type="button"
                             onClick={() => {
                               setSelectedDish(dish);
                               setDetailQty(1);
                             }}
-                            className="text-left text-sm font-extrabold text-charcoal hover:text-saffron-600 line-clamp-1 block"
+                            className="w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-orange-100 hover:scale-[1.03] transition-transform"
                           >
-                            {dish.name}
+                            <FoodVisual
+                              cuisine={rest.cuisine}
+                              name={dish.name}
+                              categories={dish.categories}
+                              className="w-full h-full"
+                            />
                           </button>
 
-                          <div className="flex items-center gap-2 text-[10.5px] text-stone-500 flex-wrap">
-                            <SpiceIndicator level={dish.spice_level} />
-                            <span>•</span>
-                            <span>{dish.eta_minutes} min</span>
-                            {dish.allergens.length > 0 && (
-                              <>
-                                <span>•</span>
-                                <span className="text-rose-600 font-semibold">
-                                  {dish.allergens.map((a) => a.replace("_", " ")).join(", ")}
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <VegIndicator
+                                vegType={dish.veg_type}
+                                jainFriendly={dish.jain_friendly}
+                                size="xs"
+                              />
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 font-semibold">
+                                {dish.id}
+                              </span>
+                              {!dish.safe_for_user && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9.5px] font-extrabold uppercase">
+                                  Blocked
                                 </span>
-                              </>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedDish(dish);
+                                setDetailQty(1);
+                              }}
+                              className="text-left text-sm font-extrabold text-charcoal hover:text-saffron-600 line-clamp-1 block"
+                            >
+                              {dish.name}
+                            </button>
+
+                            <div className="flex items-center gap-2 text-[10.5px] text-stone-500 flex-wrap">
+                              <SpiceIndicator level={dish.spice_level} />
+                              <span>•</span>
+                              <span>{dish.eta_minutes} min</span>
+                              {dish.allergens.length > 0 && (
+                                <>
+                                  <span>•</span>
+                                  <span className="text-rose-600 font-semibold">
+                                    {dish.allergens.map((a) => a.replace("_", " ")).join(", ")}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+
+                            {!dish.safe_for_user && dish.blocked_reasons.length > 0 && (
+                              <div className="text-[10px] font-bold text-rose-700">
+                                {dish.blocked_reasons.join(", ")}
+                              </div>
                             )}
                           </div>
 
-                          {!dish.safe_for_user && dish.blocked_reasons.length > 0 && (
-                            <div className="text-[10px] font-bold text-rose-700">
-                              {dish.blocked_reasons.join(", ")}
-                            </div>
-                          )}
+                          <div className="flex flex-col items-end gap-2 shrink-0">
+                            <span className="text-sm font-extrabold text-charcoal">₹{dish.price}</span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleAddToCart(dish, 1)}
+                              className={`min-w-[68px] px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1 transition-all disabled:opacity-50 ${
+                                justAdded
+                                  ? "bg-fresh-600 text-white"
+                                  : !dish.safe_for_user
+                                    ? "bg-rose-50 text-rose-700 border border-rose-300 hover:bg-rose-600 hover:text-white"
+                                    : "bg-saffron-50 text-saffron-700 border border-saffron-300 hover:bg-saffron-500 hover:text-white"
+                              }`}
+                            >
+                              {busy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : justAdded ? (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              ) : (
+                                <>
+                                  <Plus className="w-3 h-3" />
+                                  Add
+                                </>
+                              )}
+                            </button>
+                          </div>
                         </div>
-
-                        <div className="flex flex-col items-end gap-2 shrink-0">
-                          <span className="text-sm font-extrabold text-charcoal">₹{dish.price}</span>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleAddToCart(dish, 1)}
-                            className={`min-w-[68px] px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1 transition-all disabled:opacity-50 ${
-                              justAdded
-                                ? "bg-fresh-600 text-white"
-                                : !dish.safe_for_user
-                                  ? "bg-rose-50 text-rose-700 border border-rose-300 hover:bg-rose-600 hover:text-white"
-                                  : "bg-saffron-50 text-saffron-700 border border-saffron-300 hover:bg-saffron-500 hover:text-white"
-                            }`}
-                          >
-                            {busy ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : justAdded ? (
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                            ) : (
-                              <>
-                                <Plus className="w-3 h-3" />
-                                Add
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
                 </div>
               </div>
             </div>
           )}
         </div>
+
+        {/* Sticky Drawer Cart Footer when items exist */}
+        {cart && !cart.empty && cartItemCount > 0 && onOpenCart && (
+          <div className="px-4 py-3 bg-white border-t border-orange-100 shadow-[0_-4px_20px_-6px_rgba(28,25,23,0.12)] shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenCart();
+              }}
+              className="w-full py-3 px-4 rounded-2xl bg-fresh-600 hover:bg-fresh-700 text-white text-sm font-extrabold flex items-center justify-between shadow-glow-green transition-all"
+            >
+              <span className="inline-flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4" />
+                {cartItemCount} item{cartItemCount === 1 ? "" : "s"} in cart
+              </span>
+              <span>₹{cart.total.toLocaleString("en-IN")} · View Cart →</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

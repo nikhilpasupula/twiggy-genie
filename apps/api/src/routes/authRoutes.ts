@@ -5,9 +5,11 @@ import {
   SignupRequestSchema,
   UpdateProfileRequestSchema,
 } from "@twiggy/shared";
+import { config } from "../config.js";
 import { getDb } from "../db/index.js";
 import { AppError } from "../lib/errors.js";
 import { requireAuth } from "../middleware/auth.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
 import {
   createEvalUserAndToken,
   loginUser,
@@ -18,7 +20,13 @@ import { getSuggestions } from "../services/suggestionsService.js";
 
 export const authRouter = Router();
 
-authRouter.post("/auth/signup", (req, res, next) => {
+const authRateLimiter = createRateLimiter({
+  name: "auth",
+  windowMs: config.rateLimitWindowMs,
+  max: config.rateLimitAuthMax,
+});
+
+authRouter.post("/auth/signup", authRateLimiter, (req, res, next) => {
   try {
     const parsed = SignupRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -33,7 +41,7 @@ authRouter.post("/auth/signup", (req, res, next) => {
   }
 });
 
-authRouter.post("/auth/login", (req, res, next) => {
+authRouter.post("/auth/login", authRateLimiter, (req, res, next) => {
   try {
     const parsed = LoginRequestSchema.safeParse(req.body);
     if (!parsed.success) {

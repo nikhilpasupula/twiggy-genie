@@ -241,6 +241,8 @@ export function addOrUpdateCartItem(
     quantity: number;
     replace_cart?: boolean;
     mode?: "increment" | "set";
+    /** Optional caller-supplied restaurant_id; ignored if omitted or mismatched since dish_id is globally unique. */
+    restaurant_id?: string;
   },
   source: AuditSource,
   toolOrRoute: string,
@@ -248,13 +250,19 @@ export function addOrUpdateCartItem(
   const mode = input.mode ?? "increment";
   const replaceCart = input.replace_cart ?? false;
 
-  // Strictly look up by dish_id (never dish name — 739 duplicate dish names exist in dataset!)
+  // Strictly look up by dish_id (globally unique D0001-D3000 across all 3,000 dishes;
+  // 739 duplicate dish names exist). Any omitted or mismatched restaurant_id is
+  // automatically resolved to dish.restaurant_id below while all guardrails stay enforced.
   const dish = db.prepare(`SELECT * FROM dishes WHERE id = ?`).get(input.dish_id) as
     | DishRow
     | undefined;
   if (!dish) {
     throw new AppError(404, "DISH_NOT_FOUND", `Dish "${input.dish_id}" was not found.`);
   }
+
+  // Always resolve the dish's authoritative restaurant_id from SQLite (never trust a
+  // caller-provided restaurant_id when it is omitted or mismatched for a valid dish_id).
+  const resolvedRestaurantId = dish.restaurant_id;
 
   const cart = ensureUserCart(db, user.id);
 
@@ -290,12 +298,12 @@ export function addOrUpdateCartItem(
 
   const restaurant = db
     .prepare(`SELECT * FROM restaurants WHERE id = ?`)
-    .get(dish.restaurant_id) as RestaurantRow | undefined;
+    .get(resolvedRestaurantId) as RestaurantRow | undefined;
   if (!restaurant) {
     throw new AppError(
       404,
       "RESTAURANT_NOT_FOUND",
-      `Restaurant "${dish.restaurant_id}" was not found.`,
+      `Restaurant "${resolvedRestaurantId}" was not found.`,
     );
   }
 

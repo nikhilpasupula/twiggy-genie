@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Compass,
   Home,
+  MapPin,
   MessageSquare,
   Shield,
   ShieldCheck,
@@ -38,25 +39,27 @@ import {
   updateCartItemQty,
   updateProfileApi,
 } from "@/lib/api";
-import type {
-  AppView,
-  CartSnapshot,
-  CatalogRestaurant,
-  ChatSessionSummary,
-  City,
-  Diet,
-  GuardrailBadge,
-  GuardrailLog,
-  HealthRuntimeInfo,
-  OrderTimelineEvent,
-  PlacedOrderSummary,
-  PreviewOrderResponse,
-  SuggestionsResponse,
-  TokenUsage,
-  ToolTraceEntry,
-  TrackedOrder,
-  UIMessage,
-  UserProfile,
+import {
+  CITIES,
+  type AppView,
+  type CartSnapshot,
+  type CatalogRestaurant,
+  type ChatSessionSummary,
+  type City,
+  type Diet,
+  type GuardrailBadge,
+  type GuardrailLog,
+  type HealthResponse,
+  type HealthRuntimeInfo,
+  type OrderTimelineEvent,
+  type PlacedOrderSummary,
+  type PreviewOrderResponse,
+  type SuggestionsResponse,
+  type TokenUsage,
+  type ToolTraceEntry,
+  type TrackedOrder,
+  type UIMessage,
+  type UserProfile,
 } from "@/lib/types";
 import { AuthModal } from "./AuthModal";
 import { BrowseView } from "./BrowseView";
@@ -80,6 +83,7 @@ export function TwiggyGenieApp() {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [runtime, setRuntime] = useState<HealthRuntimeInfo | null>(null);
+  const [healthCounts, setHealthCounts] = useState<HealthResponse["counts"] | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [switchingProfile, setSwitchingProfile] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -183,6 +187,7 @@ export function TwiggyGenieApp() {
         const health = await fetchHealth();
         if (!cancelled) {
           setRuntime(health.genie_runtime);
+          setHealthCounts(health.counts);
         }
       } catch {
         // API may still be starting
@@ -756,6 +761,26 @@ export function TwiggyGenieApp() {
     }
   };
 
+  const handleQuickCitySwitch = async (nextCity: City) => {
+    if (!token) {
+      void refreshDiscoverCatalog(null, nextCity);
+      return;
+    }
+    if (user?.city === nextCity) return;
+    try {
+      const res = await updateProfileApi(token, { city: nextCity });
+      setUser(res.user);
+      const [cartRes, sugRes] = await Promise.all([fetchCart(token), fetchSuggestions(token)]);
+      setCart(cartRes);
+      setSuggestions(sugRes);
+      setDirectPreview(null);
+      void refreshDiscoverCatalog(token, nextCity);
+      showToast(`Switched delivery city to ${nextCity}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not switch city", "error");
+    }
+  };
+
   const itemCount = cart?.items.reduce((sum, i) => sum + i.quantity, 0) ?? 0;
   const hasLiveOrder = orders.some(
     (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED",
@@ -838,8 +863,27 @@ export function TwiggyGenieApp() {
             })}
           </nav>
 
-          {/* Right Controls: Safety Shield + Live Cart */}
+          {/* Right Controls: City Switcher + Safety Shield + Live Cart */}
           <div className="flex items-center gap-2 shrink-0">
+            <label
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-cream border border-orange-200/80 hover:border-saffron-300 text-charcoal text-[11px] font-extrabold transition-colors cursor-pointer"
+              title="Switch delivery city across all 6 cities"
+            >
+              <MapPin className="w-3.5 h-3.5 text-saffron-500 shrink-0" />
+              <select
+                value={user?.city ?? "Bengaluru"}
+                onChange={(e) => void handleQuickCitySwitch(e.target.value as City)}
+                className="bg-transparent text-[11px] font-extrabold text-charcoal focus:outline-none cursor-pointer pr-0.5"
+                aria-label="Select delivery city"
+              >
+                {CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             {user && (
               <button
                 type="button"
@@ -849,8 +893,12 @@ export function TwiggyGenieApp() {
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-fresh-600" />
                 <span>{user.diet.toUpperCase()}</span>
-                <span className="text-fresh-600/60">·</span>
-                <span>{user.city}</span>
+                {user.allergens.length > 0 && (
+                  <>
+                    <span className="text-fresh-600/60">·</span>
+                    <span>-{user.allergens.length} allergen{user.allergens.length === 1 ? "" : "s"}</span>
+                  </>
+                )}
               </button>
             )}
 
@@ -881,7 +929,9 @@ export function TwiggyGenieApp() {
         {activeView === "discover" && (
           <div className="flex-1 overflow-y-auto">
             <DiscoverView
+              token={token}
               user={user}
+              healthCounts={healthCounts}
               suggestions={suggestions}
               restaurants={discoverRestaurants}
               loadingCatalog={loadingCatalog}
@@ -906,9 +956,9 @@ export function TwiggyGenieApp() {
               user={user}
               initialQuery={browseSeed.q}
               initialCuisine={browseSeed.cuisine}
-              onSelectRestaurant={(id) => {
+              onSelectRestaurant={(id, dishId) => {
                 setOpenMenuRestId(id);
-                setFocusDishId(undefined);
+                setFocusDishId(dishId);
               }}
               onAskGenie={handleAskGenie}
             />
@@ -1091,16 +1141,47 @@ export function TwiggyGenieApp() {
         })}
       </nav>
 
+      {/* Floating Mini-Cart Bar on Storefront Views */}
+      {(activeView === "discover" || activeView === "browse") &&
+        itemCount > 0 &&
+        cart &&
+        !cart.empty &&
+        !openMenuRestId &&
+        !cartDrawerOpen && (
+          <div className="fixed bottom-[4.6rem] md:bottom-5 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-2rem)] max-w-md animate-fade-in-up">
+            <button
+              type="button"
+              onClick={() => setCartDrawerOpen(true)}
+              className="w-full px-4 py-3 rounded-2xl bg-fresh-600 hover:bg-fresh-700 text-white shadow-xl shadow-fresh-600/25 flex items-center justify-between gap-3 transition-all active:scale-[0.99]"
+            >
+              <div className="text-left min-w-0">
+                <div className="text-xs font-extrabold leading-tight">
+                  {itemCount} item{itemCount === 1 ? "" : "s"} · ₹{cart.total.toLocaleString("en-IN")}
+                </div>
+                <div className="text-[10.5px] text-emerald-100 truncate">
+                  {cart.restaurant?.name ?? "Live Cart"} · {cart.eta_minutes} min ETA
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold bg-white/15 px-3 py-1.5 rounded-xl shrink-0">
+                <ShoppingBag className="w-3.5 h-3.5" />
+                View Cart →
+              </span>
+            </button>
+          </div>
+        )}
+
       {/* Global Menu & Dish Detail Drawer */}
       <RestaurantMenuDrawer
         restaurantId={openMenuRestId}
         focusDishId={focusDishId}
         token={token}
         user={user}
+        cart={cart}
         onClose={() => {
           setOpenMenuRestId(null);
           setFocusDishId(undefined);
         }}
+        onOpenCart={() => setCartDrawerOpen(true)}
         onCartUpdated={(updated) => {
           setCart(updated);
           setDirectPreview(null);
