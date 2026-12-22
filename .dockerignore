@@ -1,0 +1,12 @@
+node_modules
+.git
+.env
+.env.*
+!.env.example
+apps/web/.next
+apps/web/tsconfig.tsbuildinfo
+**/dist
+data/*.sqlite*
+apps/api/data/*.sqlite*
+coverage
+*.log

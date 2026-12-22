@@ -1039,6 +1039,9 @@ export function TwiggyGenieApp() {
                   suggestions={suggestions}
                   isSending={isSending}
                   runtime={runtime}
+                  orders={orders}
+                  trackedOrder={trackedOrder}
+                  sseConnected={sseConnected}
                   onSendMessage={handleSendMessage}
                   onNewChat={handleNewChat}
                   onTrackOrder={handleTrackOrder}

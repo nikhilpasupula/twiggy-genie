@@ -4,7 +4,12 @@ node_modules/
 !.env.example
 *.db
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.sqlite3
+*.tsbuildinfo
+*.log
+.next/
 dist/
 build/
 coverage/

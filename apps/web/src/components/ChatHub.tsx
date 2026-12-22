@@ -13,6 +13,7 @@ import {
   Mic,
   MicOff,
   Plus,
+  Radio,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -21,14 +22,19 @@ import {
   Star,
   Sun,
   User,
+  Volume2,
+  VolumeX,
   Zap,
 } from "lucide-react";
-import type {
-  HealthRuntimeInfo,
-  SuggestionsResponse,
-  ToolTraceEntry,
-  UIMessage,
-  UserProfile,
+import {
+  ORDER_STEPS,
+  type HealthRuntimeInfo,
+  type OrderStatus,
+  type SuggestionsResponse,
+  type ToolTraceEntry,
+  type TrackedOrder,
+  type UIMessage,
+  type UserProfile,
 } from "@/lib/types";
 import { FoodVisual } from "./FoodVisual";
 import { OrderPreviewCard } from "./OrderPreviewCard";
@@ -219,6 +225,25 @@ function detectProviderBadge(model?: string, runtime?: HealthRuntimeInfo | null)
   };
 }
 
+const LIVE_STATUS_LABELS: Record<OrderStatus, string> = {
+  PLACED: "Order Placed",
+  ACCEPTED: "Accepted",
+  PREPARING: "Preparing",
+  OUT_FOR_DELIVERY: "Out for Delivery",
+  DELIVERED: "Delivered",
+  CANCELLED: "Cancelled",
+};
+
+function stripMarkdownForSpeech(text: string): string {
+  return text
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/[#>*_~]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function ChatHub({
   user,
   sessionTitle,
@@ -226,6 +251,9 @@ export function ChatHub({
   suggestions,
   isSending,
   runtime,
+  orders = [],
+  trackedOrder = null,
+  sseConnected = false,
   onSendMessage,
   onNewChat,
   onTrackOrder,
@@ -238,6 +266,9 @@ export function ChatHub({
   suggestions: SuggestionsResponse | null;
   isSending: boolean;
   runtime: HealthRuntimeInfo | null;
+  orders?: TrackedOrder[];
+  trackedOrder?: TrackedOrder | null;
+  sseConnected?: boolean;
   onSendMessage: (text: string) => void;
   onNewChat: () => void;
   onTrackOrder: (orderId: string) => void;
@@ -246,6 +277,7 @@ export function ChatHub({
 }) {
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
@@ -253,6 +285,34 @@ export function ChatHub({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isSending]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const toggleSpeak = (msgId: string, text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const synth = window.speechSynthesis;
+    if (speakingMsgId === msgId) {
+      synth.cancel();
+      setSpeakingMsgId(null);
+      return;
+    }
+    const clean = stripMarkdownForSpeech(text);
+    if (!clean) return;
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = "en-IN";
+    utterance.rate = 1.02;
+    utterance.onend = () => setSpeakingMsgId(null);
+    utterance.onerror = () => setSpeakingMsgId(null);
+    setSpeakingMsgId(msgId);
+    synth.speak(utterance);
+  };
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -737,37 +797,87 @@ export function ChatHub({
                       />
                     )}
 
-                    {/* Order Placed Confirmation Card */}
-                    {msg.role === "assistant" && msg.order_placed && (
-                      <div className="rounded-2xl border border-fresh-100 bg-gradient-to-r from-fresh-50 to-emerald-50/70 p-4 flex flex-wrap items-center justify-between gap-3 shadow-soft">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-fresh-600 text-white flex items-center justify-center shrink-0 shadow-glow-green">
-                            <CheckCircle2 className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-extrabold text-fresh-800">
-                              Order Placed! · {msg.order_placed.restaurant.name}
+                    {/* Order Placed Confirmation Card (G3 live SSE status inside chat) */}
+                    {msg.role === "assistant" && msg.order_placed && (() => {
+                      const placed = msg.order_placed;
+                      const live =
+                        trackedOrder?.order_id === placed.order_id
+                          ? trackedOrder
+                          : orders.find((o) => o.order_id === placed.order_id) ?? null;
+                      const status: OrderStatus = live?.status ?? placed.status ?? "PLACED";
+                      const stepIdx = ORDER_STEPS.indexOf(status);
+                      const isLiveActive =
+                        sseConnected &&
+                        trackedOrder?.order_id === placed.order_id &&
+                        status !== "DELIVERED" &&
+                        status !== "CANCELLED";
+                      const latestEvent =
+                        live?.timeline && live.timeline.length > 0
+                          ? live.timeline[live.timeline.length - 1]
+                          : null;
+                      return (
+                        <div className="rounded-2xl border border-fresh-100 bg-gradient-to-r from-fresh-50 to-emerald-50/70 p-4 space-y-3 shadow-soft">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className={`w-10 h-10 rounded-xl text-white flex items-center justify-center shrink-0 shadow-glow-green ${status === "CANCELLED" ? "bg-rose-600" : "bg-fresh-600"}`}>
+                                <CheckCircle2 className="w-5 h-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-extrabold text-fresh-800">
+                                    {LIVE_STATUS_LABELS[status]} · {placed.restaurant.name}
+                                  </span>
+                                  {isLiveActive && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/80 border border-fresh-200 text-[10px] font-extrabold text-fresh-700">
+                                      <Radio className="w-2.5 h-2.5 animate-pulse" />
+                                      Live
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-fresh-700 flex items-center gap-2 flex-wrap">
+                                  <span className="font-mono font-bold">
+                                    {placed.order_id}
+                                  </span>
+                                  <span>•</span>
+                                  <span className="font-extrabold">₹{placed.total}</span>
+                                  <span>•</span>
+                                  <span>ETA {live?.remaining_eta_minutes ?? placed.eta_minutes} min</span>
+                                </div>
+                                {latestEvent?.message && (
+                                  <div className="text-[11px] text-fresh-700/90 mt-0.5 truncate">
+                                    {latestEvent.message}
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                            <div className="text-xs text-fresh-700 flex items-center gap-2 flex-wrap">
-                              <span className="font-mono font-bold">
-                                {msg.order_placed.order_id}
-                              </span>
-                              <span>•</span>
-                              <span className="font-extrabold">₹{msg.order_placed.total}</span>
-                              <span>•</span>
-                              <span>ETA {msg.order_placed.eta_minutes} min</span>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onTrackOrder(placed.order_id)}
+                              className="px-3.5 py-2 rounded-xl bg-fresh-600 hover:bg-fresh-700 text-white text-xs font-extrabold transition-colors shrink-0"
+                            >
+                              Track Live →
+                            </button>
                           </div>
+
+                          {status !== "CANCELLED" && (
+                            <div className="grid grid-cols-5 gap-1.5" aria-label={`Order progress: ${LIVE_STATUS_LABELS[status]}`}>
+                              {ORDER_STEPS.map((step, idx) => (
+                                <div key={step} className="space-y-1">
+                                  <div
+                                    className={`h-1.5 rounded-full transition-colors ${
+                                      idx <= stepIdx ? "bg-fresh-600" : "bg-fresh-100"
+                                    }`}
+                                  />
+                                  <div className="text-[9px] font-semibold text-fresh-800/70 truncate">
+                                    {LIVE_STATUS_LABELS[step]}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onTrackOrder(msg.order_placed!.order_id)}
-                          className="px-3.5 py-2 rounded-xl bg-fresh-600 hover:bg-fresh-700 text-white text-xs font-extrabold transition-colors shrink-0"
-                        >
-                          Track Live →
-                        </button>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Telemetry micro-footer */}
                     {msg.role === "assistant" &&
@@ -797,6 +907,27 @@ export function ChatHub({
                             >
                               {msgProvider.isFallback ? "Groq fallback" : msg.model}
                             </span>
+                          )}
+                          {msg.text && (
+                            <button
+                              type="button"
+                              onClick={() => toggleSpeak(msg.id, msg.text)}
+                              title={speakingMsgId === msg.id ? "Stop reading" : "Read reply aloud"}
+                              aria-label={speakingMsgId === msg.id ? "Stop reading" : "Read reply aloud"}
+                              className="inline-flex items-center gap-1 text-stone-400 hover:text-saffron-600 transition-colors"
+                            >
+                              {speakingMsgId === msg.id ? (
+                                <>
+                                  <VolumeX className="w-3 h-3" />
+                                  <span>Stop</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>Speak</span>
+                                </>
+                              )}
+                            </button>
                           )}
                         </div>
                       )}

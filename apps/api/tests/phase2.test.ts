@@ -237,7 +237,7 @@ describe("MCP auth, tool surface, and prompt injection neutralization", () => {
     expect(badAuth.status).toBe(401);
   });
 
-  it("exposes strictly the 8 required typed MCP tools", async () => {
+  it("exposes strictly the 8 required typed MCP tools with input and output schemas", async () => {
     const token = await mintEvalToken({ diet: "nonveg", city: "Bengaluru" });
     const client = await createMcpClient(token);
     try {
@@ -253,6 +253,15 @@ describe("MCP auth, tool surface, and prompt injection neutralization", () => {
         "track_order",
         "view_cart",
       ]);
+      for (const tool of tools) {
+        expect(tool.inputSchema).toBeDefined();
+        expect(tool.outputSchema).toBeDefined();
+        expect((tool.outputSchema as { type?: string }).type).toBe("object");
+      }
+      const cartRes = await client.callTool({ name: "view_cart", arguments: {} });
+      expect(cartRes.isError).toBeFalsy();
+      expect(cartRes.structuredContent).toBeDefined();
+      expect((cartRes.structuredContent as { empty?: boolean }).empty).toBe(true);
     } finally {
       await client.close();
     }

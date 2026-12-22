@@ -425,6 +425,65 @@ Runs offline with **zero LLM cost** and passes **21/21 tests** across `apps/api/
 
 ---
 
+## Test Logins & Demo Access
+
+- **No hardcoded passwords are seeded.** You can try the app immediately in three ways:
+  1. **Web UI quick profiles:** Open the app and switch/create a fresh isolated demo profile (`veg` + `peanut` allergy, `jain`, `nonveg`, etc.) with one click — powered by `POST /api/eval/token`.
+  2. **Standard account:** Sign up and log in via the UI or `POST /api/auth/signup` and `POST /api/auth/login` (`scrypt`-hashed passwords).
+  3. **Automated / MCP client token:** Call `POST /api/eval/token` (see exact schema and `curl` above) to mint a fresh Bearer JWT usable for both `/api/*` and `/mcp`.
+
+---
+
+## Feature Status
+
+| Requirement | Status | Summary |
+|---|:---:|---|
+| **M1** Auth & profile | ✅ Done | Signup, login, editable profile (address, diet, allergens, budget), strict per-user isolation |
+| **M2** Commerce API | ✅ Done | Filters (cuisine, diet/veg, price, rating, ETA = prep + travel), menus, single-restaurant carts, simulator lifecycle, closed outlets blocked |
+| **M3** Remote MCP server | ✅ Done | Streamable HTTP at `POST /mcp`, per-user Bearer JWT, strictly 8 tools with Zod `inputSchema` + `outputSchema` + `structuredContent` |
+| **M4** Genie agent | ✅ Done | Multi-turn edits (`"make it two"`, swaps), 1 clarifying question when ambiguous, preview + explicit confirmation before ordering |
+| **M5** Guardrails in code | ✅ Done | Diet matrix (incl. egg check), allergen blocker + safe alternatives, closed gate, `> ₹2,000` double confirm, `dish_id` keying, 4-layer sanitizer for all 8 injected outlets |
+| **M6** Evals | ✅ Done | 40/40 sample intents via `packages/evals`: **95.0% (38/40)** pass rate, **0 constraint violations** |
+| **G1** Streaming + tool trace | ✅ Done | SSE streaming replies, collapsible `ToolTraceCard`, inline Guardrail Shield Badges |
+| **G2** Preference memory | ✅ Done | *"Order your usual"* from past orders in sidebar and agent system prompt |
+| **G3** Live tracking in chat | ✅ Done | Live SSE order status updates pushed into both the tracking tab and inline chat order card |
+| **Bonus:** Hinglish | ✅ Done | Hinglish synonym search (`meetha`, `teekha`) + bilingual Genie replies |
+| **Bonus:** Time-of-day picks | ✅ Done | IST-aware breakfast/lunch/snacks/dinner/late-night suggestions |
+| **Bonus:** Voice (in & out) | ✅ Done | Web Speech API mic input + optional assistant **Speak / Stop** TTS toggle |
+| **Bonus:** Group orders / Weather | ⏳ Not built | Left out to keep scope focused and core flows reliable |
+
+---
+
+## AI Usage Log
+
+| Stage | How AI Was Used |
+|---|---|
+| Architecture & planning | Drafted initial monorepo layout, SQLite schema invariants, and M5 guardrail matrix; manually verified against the brief & dataset fields |
+| Implementation | Accelerated boilerplate across Express routes, Zod schemas, Next.js components, and test scaffolding; reviewed all security-critical code (`guardrails/`, `orderService.ts`, `sanitizer.ts`, `mcp/server.ts`) line by line |
+| Debugging & eval hardening | Used AI to diagnose the Gemini streaming `arguments_delta` bug and design the duplicate tool-call guard and Groq fallback; verified with 40-intent live eval runs and 21 offline Vitest tests |
+| Final audit & docs | Audited codebase against the submission checklist, added MCP `outputSchema`, in-chat SSE status bar, `ARCHITECTURE.md`, `Dockerfile`, and `render.yaml` |
+
+---
+
+## Deployment
+
+Production-ready container and blueprint configs are included at the repo root (see also [`ARCHITECTURE.md`](ARCHITECTURE.md) for system diagrams, guardrails, and walkthrough Q&A):
+
+- **`Dockerfile` + `.dockerignore`:** Multi-stage Node 20 build for `@twiggy/shared` and `@twiggy/api` (`apps/api` + `/mcp`). SQLite auto-seeds on first boot (`apps/api/src/index.ts`) and exposes `GET /api/health` as its `HEALTHCHECK`.
+- **`render.yaml`:** Render Blueprint defining:
+  - `twiggy-genie-api` (Docker web service with a persistent `/data` disk for `DATABASE_URL=/data/twiggy.sqlite`, auto-generated `JWT_SECRET`, and `/api/health` check).
+  - `twiggy-genie-web` (Next.js production build pointed at `NEXT_PUBLIC_API_URL`).
+
+```bash
+# Local Docker build & run (API + /mcp)
+docker build -t twiggy-genie-api .
+docker run -p 3001:3001 -e GEMINI_API_KEY="$GEMINI_API_KEY" -e JWT_SECRET="change-me" twiggy-genie-api
+```
+
+> **SSE proxy note:** `POST /api/chat` and `GET /api/orders/:id/stream` stream Server-Sent Events and already set `X-Accel-Buffering: no`; keep proxy response buffering disabled in production.
+
+---
+
 ## Useful Scripts
 
 ```bash
