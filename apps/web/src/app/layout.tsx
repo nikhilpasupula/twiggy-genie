@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Twiggy Genie — AI Food Concierge",
   description:
-    "Safety-guarded AI food ordering powered by Gemini, remote MCP tools, deterministic diet & allergen guardrails, and live order tracking.",
+    "Swiggy/Zomato-inspired AI food ordering platform powered by Gemini + Groq fallback, remote MCP tools, deterministic M5 safety guardrails, and live SSE order tracking.",
 };
 
 export default function RootLayout({
@@ -14,7 +14,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="font-sans antialiased bg-[#F7F7F5] text-stone-900 selection:bg-saffron-100 selection:text-saffron-900">
+      <body className="font-sans antialiased bg-[#FFF7ED] text-[#1C1917] selection:bg-saffron-100 selection:text-saffron-900">
         {children}
       </body>
     </html>

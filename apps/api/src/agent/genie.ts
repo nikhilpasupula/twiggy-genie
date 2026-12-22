@@ -56,7 +56,9 @@ function extractUsage(raw: unknown): Partial<TokenUsage> {
   const u = raw as Record<string, unknown>;
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   const input = num(u.total_input_tokens ?? u.input_tokens ?? u.prompt_tokens);
-  const output = num(u.total_output_tokens ?? u.output_tokens ?? u.candidates_tokens);
+  const output = num(
+    u.total_output_tokens ?? u.output_tokens ?? u.candidates_tokens ?? u.completion_tokens,
+  );
   const thinking = num(u.total_thought_tokens ?? u.thinking_tokens ?? u.thoughts_token_count);
   const total = num(u.total_tokens) || input + output + thinking;
   return {
@@ -275,6 +277,20 @@ function buildHistorySteps(
   return steps;
 }
 
+function isRateLimitOrQuotaError(err: unknown): boolean {
+  if (err && typeof err === "object") {
+    const e = err as { status?: unknown; statusCode?: unknown; code?: unknown };
+    const status = e.status ?? e.statusCode ?? e.code;
+    if (status === 429 || status === "429" || status === "RESOURCE_EXHAUSTED") {
+      return true;
+    }
+  }
+  const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  return /429|rate[_\s-]?limit|too many requests|quota|RESOURCE_EXHAUSTED|per day|daily quota|free tier|exceeded/i.test(
+    msg,
+  );
+}
+
 function isTransientGeminiError(err: unknown): boolean {
   const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   // Never retry hard daily quota exhaustion — fail fast instead of burning latency/quota
@@ -286,7 +302,7 @@ function isTransientGeminiError(err: unknown): boolean {
   );
 }
 
-function createGeminiInteractionRunner(apiKey: string): InteractionRunner {
+function createGeminiInteractionRunner(apiKey: string, failFastOnRateLimit: boolean): InteractionRunner {
   const ai = new GoogleGenAI({ apiKey });
 
   return async ({
@@ -393,9 +409,327 @@ function createGeminiInteractionRunner(apiKey: string): InteractionRunner {
         return { interactionId, steps, text: accumulatedText, usage };
       } catch (err) {
         lastError = err;
+        // When Groq fallback is configured, skip retries on 429 / quota errors so fallback is instant.
+        if (failFastOnRateLimit && !emittedText && isRateLimitOrQuotaError(err)) {
+          throw err;
+        }
         if (attempt < maxAttempts && !emittedText && isTransientGeminiError(err)) {
           const backoffMs = 800 * attempt;
           await new Promise((resolve) => setTimeout(resolve, backoffMs));
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    throw lastError;
+  };
+}
+
+interface OpenAiToolCall {
+  id: string;
+  type: "function";
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+type OpenAiChatMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string | null; tool_calls?: OpenAiToolCall[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+function extractStepText(step: Interactions.Step): string {
+  if (!("content" in step) || !Array.isArray(step.content)) return "";
+  return step.content
+    .filter((p): p is { type: "text"; text: string } => p && p.type === "text" && typeof p.text === "string")
+    .map((p) => p.text)
+    .join("");
+}
+
+function convertStepsToOpenAiMessages(
+  systemInstruction: string,
+  steps: Interactions.Step[],
+): OpenAiChatMessage[] {
+  const messages: OpenAiChatMessage[] = [{ role: "system", content: systemInstruction }];
+  let pendingAssistantText = "";
+  let pendingToolCalls: OpenAiToolCall[] = [];
+
+  const flushAssistant = () => {
+    if (pendingToolCalls.length > 0) {
+      messages.push({
+        role: "assistant",
+        content: pendingAssistantText.trim() ? pendingAssistantText : null,
+        tool_calls: pendingToolCalls,
+      });
+      pendingAssistantText = "";
+      pendingToolCalls = [];
+    } else if (pendingAssistantText) {
+      messages.push({ role: "assistant", content: pendingAssistantText });
+      pendingAssistantText = "";
+    }
+  };
+
+  for (const step of steps) {
+    if (step.type === "user_input") {
+      flushAssistant();
+      const text = extractStepText(step);
+      if (text) messages.push({ role: "user", content: text });
+    } else if (step.type === "model_output") {
+      const text = extractStepText(step);
+      if (text) {
+        pendingAssistantText = pendingAssistantText ? `${pendingAssistantText}\n${text}` : text;
+      }
+    } else if (step.type === "function_call") {
+      const callId = step.id || `call_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      pendingToolCalls.push({
+        id: callId,
+        type: "function",
+        function: {
+          name: step.name,
+          arguments: JSON.stringify(step.arguments ?? {}),
+        },
+      });
+    } else if (step.type === "function_result") {
+      flushAssistant();
+      messages.push({
+        role: "tool",
+        tool_call_id: step.call_id,
+        content: typeof step.result === "string" ? step.result : JSON.stringify(step.result ?? ""),
+      });
+    }
+  }
+
+  flushAssistant();
+  return messages;
+}
+
+function extractRetryAfterMs(res: Response, bodyText: string): number {
+  const header = res.headers.get("retry-after");
+  if (header) {
+    const secs = Number.parseFloat(header);
+    if (Number.isFinite(secs) && secs > 0) {
+      return Math.min(30_000, Math.max(1000, Math.ceil(secs * 1000) + 250));
+    }
+  }
+  const match = bodyText.match(/try again in\s+([\d.]+)\s*(ms|s)/i);
+  if (match) {
+    const val = Number.parseFloat(match[1]);
+    if (Number.isFinite(val) && val > 0) {
+      const ms = match[2].toLowerCase() === "ms" ? val : val * 1000;
+      return Math.min(30_000, Math.max(1000, Math.ceil(ms) + 250));
+    }
+  }
+  return 2500;
+}
+
+function safeParseToolArgs(raw: string): Record<string, unknown> {
+  const trimmed = raw.trim();
+  if (!trimmed) return {};
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function createGroqInteractionRunner(apiKey: string, baseUrl: string): InteractionRunner {
+  const endpoint = `${baseUrl}/chat/completions`;
+
+  return async ({ model, systemInstruction, tools, input, onTextDelta }) => {
+    const maxAttempts = 5;
+    let lastError: unknown;
+
+    const messages = convertStepsToOpenAiMessages(systemInstruction, input);
+    const openAiTools = tools.map((t) => ({
+      type: "function" as const,
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+      },
+    }));
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let emittedText = false;
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages,
+            tools: openAiTools,
+            tool_choice: "auto",
+            temperature: 0.2,
+            stream: true,
+            stream_options: { include_usage: true },
+          }),
+        });
+
+        if (!res.ok) {
+          const bodyText = await res.text();
+          const isRetryableStatus =
+            res.status === 429 || res.status === 500 || res.status === 502 || res.status === 503 || res.status === 504;
+          const isToolUseFailed = res.status === 400 && /tool_use_failed/i.test(bodyText);
+          const err = new Error(`Groq API error (${res.status}): ${bodyText.slice(0, 600)}`);
+          (err as { status?: number }).status = res.status;
+          lastError = err;
+
+          if (attempt < maxAttempts && (isRetryableStatus || isToolUseFailed)) {
+            const backoffMs =
+              res.status === 429 ? extractRetryAfterMs(res, bodyText) : 800 * attempt;
+            await new Promise((resolve) => setTimeout(resolve, backoffMs));
+            continue;
+          }
+          throw err;
+        }
+
+        const contentType = res.headers.get("content-type") ?? "";
+        let accumulatedText = "";
+        let usage: Partial<TokenUsage> = {};
+        const toolCallAcc = new Map<number, { id: string; name: string; arguments: string }>();
+
+        if (contentType.includes("text/event-stream") && res.body) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+
+          const processLine = (rawLine: string) => {
+            const line = rawLine.trim();
+            if (!line || !line.startsWith("data:")) return;
+            const payload = line.slice(5).trim();
+            if (!payload || payload === "[DONE]") return;
+
+            let chunk: {
+              choices?: Array<{
+                delta?: {
+                  content?: string | null;
+                  tool_calls?: Array<{
+                    index?: number;
+                    id?: string;
+                    function?: { name?: string; arguments?: string };
+                  }>;
+                };
+              }>;
+              usage?: unknown;
+              x_groq?: { usage?: unknown };
+            };
+            try {
+              chunk = JSON.parse(payload);
+            } catch {
+              return;
+            }
+
+            const delta = chunk.choices?.[0]?.delta;
+            if (delta?.content && typeof delta.content === "string") {
+              accumulatedText += delta.content;
+              emittedText = true;
+              onTextDelta(delta.content);
+            }
+
+            if (Array.isArray(delta?.tool_calls)) {
+              for (const tc of delta.tool_calls) {
+                const idx = typeof tc.index === "number" ? tc.index : 0;
+                const existing = toolCallAcc.get(idx) ?? { id: "", name: "", arguments: "" };
+                if (tc.id) existing.id = tc.id;
+                if (tc.function?.name) existing.name += tc.function.name;
+                if (tc.function?.arguments) existing.arguments += tc.function.arguments;
+                toolCallAcc.set(idx, existing);
+              }
+            }
+
+            const rawUsage = chunk.usage ?? chunk.x_groq?.usage;
+            if (rawUsage) {
+              usage = extractUsage(rawUsage);
+            }
+          };
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() ?? "";
+            for (const line of lines) {
+              processLine(line);
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            for (const line of buffer.split(/\r?\n/)) {
+              processLine(line);
+            }
+          }
+        } else {
+          // Non-streaming JSON fallback
+          const data = (await res.json()) as {
+            choices?: Array<{
+              message?: {
+                content?: string | null;
+                tool_calls?: OpenAiToolCall[];
+              };
+            }>;
+            usage?: unknown;
+          };
+          const msg = data.choices?.[0]?.message;
+          if (msg?.content) {
+            accumulatedText = msg.content;
+            emittedText = true;
+            onTextDelta(msg.content);
+          }
+          if (Array.isArray(msg?.tool_calls)) {
+            msg.tool_calls.forEach((tc, idx) => {
+              toolCallAcc.set(idx, {
+                id: tc.id,
+                name: tc.function.name,
+                arguments: tc.function.arguments,
+              });
+            });
+          }
+          if (data.usage) {
+            usage = extractUsage(data.usage);
+          }
+        }
+
+        const steps: Interactions.Step[] = [];
+        if (accumulatedText) {
+          steps.push({
+            type: "model_output",
+            content: [{ type: "text", text: accumulatedText }],
+          });
+        }
+
+        const orderedCalls = Array.from(toolCallAcc.entries())
+          .sort(([a], [b]) => a - b)
+          .map(([, tc]) => tc)
+          .filter((tc) => Boolean(tc.name));
+
+        for (const tc of orderedCalls) {
+          const callId = tc.id || `call_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          steps.push({
+            type: "function_call",
+            id: callId,
+            name: tc.name,
+            arguments: safeParseToolArgs(tc.arguments),
+          });
+        }
+
+        return { steps, text: accumulatedText, usage };
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+        const isTransientNet =
+          /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|terminated/i.test(msg);
+        if (attempt < maxAttempts && !emittedText && isTransientNet) {
+          await new Promise((resolve) => setTimeout(resolve, 800 * attempt));
           continue;
         }
         throw err;
@@ -422,11 +756,14 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
   const overallStartMs = Date.now();
   const { db, user, userToken, mcpUrl, message, sessionId, onEvent } = opts;
 
-  if (!opts.customInteractionRunner && !config.geminiApiKey) {
+  const hasGemini = Boolean(config.geminiApiKey);
+  const hasGroq = Boolean(config.groqApiKey);
+
+  if (!opts.customInteractionRunner && !hasGemini && !hasGroq) {
     throw new AppError(
       503,
       "GEMINI_API_KEY_MISSING",
-      "GEMINI_API_KEY is not configured in .env.",
+      "Neither GEMINI_API_KEY nor GROQ_API_KEY is configured in .env.",
     );
   }
 
@@ -470,7 +807,21 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
 
   try {
     mcp = await connectUserMcpClient(mcpUrl, userToken);
-    const runner = opts.customInteractionRunner ?? createGeminiInteractionRunner(config.geminiApiKey);
+    const geminiRunner =
+      opts.customInteractionRunner ??
+      (hasGemini ? createGeminiInteractionRunner(config.geminiApiKey, hasGroq) : null);
+    const groqRunner = hasGroq
+      ? createGroqInteractionRunner(config.groqApiKey, config.groqBaseUrl)
+      : null;
+
+    let activeProvider: "gemini" | "groq" = opts.customInteractionRunner
+      ? "gemini"
+      : hasGemini
+        ? "gemini"
+        : "groq";
+    let activeModel = activeProvider === "gemini" ? config.geminiModel : config.groqModel;
+    let activeThinkingLevel = activeProvider === "gemini" ? config.geminiThinkingLevel : "none";
+
     const systemInstruction = buildGenieSystemPrompt(db, user);
     const conversationSteps = buildHistorySteps(existingHistory, message);
 
@@ -488,25 +839,78 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
       });
 
       let roundText = "";
-      const result = await runner({
-        model: config.geminiModel,
-        thinkingLevel: config.geminiThinkingLevel,
-        systemInstruction,
-        tools: mcp.tools,
-        input: previousInteractionId ? nextRoundInput : conversationSteps,
-        previousInteractionId,
-        onTextDelta: (delta) => {
-          if (assistantFullText.length > 0 && roundText.length === 0 && !assistantFullText.endsWith("\n")) {
-            assistantFullText += "\n\n";
-            onEvent({ event: "text_delta", data: { delta: "\n\n" } });
-          }
-          roundText += delta;
-          assistantFullText += delta;
-          onEvent({ event: "text_delta", data: { delta } });
-        },
-      });
+      const handleDelta = (delta: string) => {
+        if (assistantFullText.length > 0 && roundText.length === 0 && !assistantFullText.endsWith("\n")) {
+          assistantFullText += "\n\n";
+          onEvent({ event: "text_delta", data: { delta: "\n\n" } });
+        }
+        roundText += delta;
+        assistantFullText += delta;
+        onEvent({ event: "text_delta", data: { delta } });
+      };
 
-      if (result.interactionId) {
+      let result: InteractionRoundResult;
+      if (activeProvider === "gemini" && geminiRunner) {
+        try {
+          result = await geminiRunner({
+            model: config.geminiModel,
+            thinkingLevel: config.geminiThinkingLevel,
+            systemInstruction,
+            tools: mcp.tools,
+            input: previousInteractionId ? nextRoundInput : conversationSteps,
+            previousInteractionId,
+            onTextDelta: handleDelta,
+          });
+        } catch (err) {
+          const canFallback =
+            !opts.customInteractionRunner &&
+            groqRunner !== null &&
+            roundText.length === 0 &&
+            isRateLimitOrQuotaError(err);
+          if (!canFallback) {
+            throw err;
+          }
+          console.warn(
+            `[genie] Gemini (${config.geminiModel}) hit rate limit/quota; falling back to Groq (${config.groqModel}).`,
+          );
+          activeProvider = "groq";
+          activeModel = config.groqModel;
+          activeThinkingLevel = "none";
+          previousInteractionId = undefined;
+          onEvent({
+            event: "status",
+            data: {
+              phase: "fallback",
+              message: `Switching to fallback model (${config.groqModel})...`,
+            },
+          });
+          result = await groqRunner({
+            model: config.groqModel,
+            thinkingLevel: "none",
+            systemInstruction,
+            tools: mcp.tools,
+            input: conversationSteps,
+            onTextDelta: handleDelta,
+          });
+        }
+      } else if (groqRunner) {
+        result = await groqRunner({
+          model: config.groqModel,
+          thinkingLevel: "none",
+          systemInstruction,
+          tools: mcp.tools,
+          input: conversationSteps,
+          onTextDelta: handleDelta,
+        });
+      } else {
+        throw new AppError(
+          503,
+          "GEMINI_API_KEY_MISSING",
+          "Neither GEMINI_API_KEY nor GROQ_API_KEY is configured in .env.",
+        );
+      }
+
+      if (activeProvider === "gemini" && result.interactionId) {
         previousInteractionId = result.interactionId;
       }
 
@@ -515,10 +919,21 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
       totalUsage.thinking_tokens += result.usage.thinking_tokens ?? 0;
       totalUsage.total_tokens += result.usage.total_tokens ?? 0;
 
-      // Append exact model steps (for client-state fallback / custom test runners)
-      conversationSteps.push(...result.steps);
+      // Normalize missing function_call IDs so client-state fallback (Groq) matches tool_call_id
+      const normalizedSteps: Interactions.Step[] = result.steps.map((s) => {
+        if (s.type === "function_call" && !s.id) {
+          return {
+            ...s,
+            id: `call_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          };
+        }
+        return s;
+      });
 
-      const functionCalls = result.steps.filter(
+      // Append exact model steps (for client-state fallback / custom test runners)
+      conversationSteps.push(...normalizedSteps);
+
+      const functionCalls = normalizedSteps.filter(
         (s): s is Interactions.FunctionCallStep => s.type === "function_call",
       );
 
@@ -652,8 +1067,8 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
       preview: latestPreview,
       order_placed: placedOrder,
       usage: totalUsage,
-      model: config.geminiModel,
-      thinking_level: config.geminiThinkingLevel,
+      model: activeModel,
+      thinking_level: activeThinkingLevel,
       latency_ms: latencyMs,
       session_context_summary: contextSummary,
     });
@@ -667,8 +1082,8 @@ export async function runGenieChat(opts: RunGenieOptions): Promise<{
       preview: latestPreview,
       order_placed: placedOrder,
       usage: totalUsage,
-      model: config.geminiModel,
-      thinking_level: config.geminiThinkingLevel,
+      model: activeModel,
+      thinking_level: activeThinkingLevel,
       latency_ms: latencyMs,
     };
 

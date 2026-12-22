@@ -4,7 +4,11 @@ import type {
   City,
   Diet,
   GuardrailLog,
+  HealthResponse,
+  PlacedOrderSummary,
   PreviewOrderResponse,
+  RestaurantMenuResponse,
+  SearchRestaurantsResponse,
   SuggestionsResponse,
   TrackedOrder,
   UserProfile,
@@ -69,12 +73,7 @@ async function apiFetch<T>(
 }
 
 export async function fetchHealth() {
-  return apiFetch<{
-    status: string;
-    counts: { restaurants: number; dishes: number; flagged_injections: number };
-    genie_runtime: { model: string; thinking_level: string; api_key_configured: boolean };
-    simulator: { stage_seconds: number; enforce_open_hours: boolean };
-  }>("/api/health");
+  return apiFetch<HealthResponse>("/api/health");
 }
 
 export async function login(email: string, password: string) {
@@ -118,12 +117,129 @@ export async function fetchProfile(token: string) {
   return apiFetch<{ user: UserProfile }>("/api/profile", {}, token);
 }
 
+export async function updateProfileApi(
+  token: string,
+  payload: {
+    name?: string;
+    address?: string;
+    city?: City;
+    diet?: Diet;
+    allergens?: string[];
+    budget?: number | null;
+  },
+) {
+  return apiFetch<{ user: UserProfile }>(
+    "/api/profile",
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+    token,
+  );
+}
+
 export async function fetchSuggestions(token: string) {
   return apiFetch<SuggestionsResponse>("/api/suggestions", {}, token);
 }
 
+export interface RestaurantSearchQuery {
+  q?: string;
+  city?: City;
+  cuisine?: string;
+  max_price?: number;
+  min_rating?: number;
+  max_eta?: number;
+  spice_min?: number;
+  spice_max?: number;
+  diet?: Diet;
+  exclude_allergens?: string[];
+  include_closed?: boolean;
+  sort_by?: "relevance" | "rating" | "eta" | "price_asc" | "price_desc";
+  limit?: number;
+}
+
+export async function fetchRestaurants(
+  params: RestaurantSearchQuery = {},
+  token?: string | null,
+) {
+  const sp = new URLSearchParams();
+  if (params.q?.trim()) sp.set("q", params.q.trim());
+  if (params.city) sp.set("city", params.city);
+  if (params.cuisine) sp.set("cuisine", params.cuisine);
+  if (params.max_price !== undefined) sp.set("max_price", String(params.max_price));
+  if (params.min_rating !== undefined) sp.set("min_rating", String(params.min_rating));
+  if (params.max_eta !== undefined) sp.set("max_eta", String(params.max_eta));
+  if (params.spice_min !== undefined) sp.set("spice_min", String(params.spice_min));
+  if (params.spice_max !== undefined) sp.set("spice_max", String(params.spice_max));
+  if (params.diet) sp.set("diet", params.diet);
+  if (params.exclude_allergens?.length) {
+    sp.set("exclude_allergens", params.exclude_allergens.join(","));
+  }
+  if (params.include_closed !== undefined) {
+    sp.set("include_closed", String(params.include_closed));
+  }
+  if (params.sort_by) sp.set("sort_by", params.sort_by);
+  if (params.limit !== undefined) sp.set("limit", String(Math.min(30, Math.max(1, params.limit))));
+
+  const qs = sp.toString();
+  return apiFetch<SearchRestaurantsResponse>(`/api/restaurants${qs ? `?${qs}` : ""}`, {}, token);
+}
+
+export async function fetchRestaurantMenu(
+  restaurantId: string,
+  params: {
+    q?: string;
+    max_price?: number;
+    spice_min?: number;
+    spice_max?: number;
+    safe_only?: boolean;
+    exclude_allergens?: string[];
+  } = {},
+  token?: string | null,
+) {
+  const sp = new URLSearchParams();
+  if (params.q?.trim()) sp.set("q", params.q.trim());
+  if (params.max_price !== undefined) sp.set("max_price", String(params.max_price));
+  if (params.spice_min !== undefined) sp.set("spice_min", String(params.spice_min));
+  if (params.spice_max !== undefined) sp.set("spice_max", String(params.spice_max));
+  if (params.safe_only !== undefined) sp.set("safe_only", String(params.safe_only));
+  if (params.exclude_allergens?.length) {
+    sp.set("exclude_allergens", params.exclude_allergens.join(","));
+  }
+  const qs = sp.toString();
+  return apiFetch<RestaurantMenuResponse>(
+    `/api/restaurants/${encodeURIComponent(restaurantId)}/menu${qs ? `?${qs}` : ""}`,
+    {},
+    token,
+  );
+}
+
 export async function fetchCart(token: string) {
   return apiFetch<CartSnapshot>("/api/cart", {}, token);
+}
+
+export async function addCartItemApi(
+  token: string,
+  payload: {
+    dish_id: string;
+    quantity?: number;
+    replace_cart?: boolean;
+    mode?: "increment" | "set";
+  },
+) {
+  return apiFetch<CartSnapshot>(
+    "/api/cart/items",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        dish_id: payload.dish_id,
+        quantity: payload.quantity ?? 1,
+        replace_cart: payload.replace_cart ?? false,
+        mode: payload.mode ?? "increment",
+      }),
+    },
+    token,
+  );
 }
 
 export async function updateCartItemQty(token: string, dishId: string, quantity: number) {
@@ -143,6 +259,23 @@ export async function clearCartApi(token: string) {
 
 export async function previewOrderApi(token: string) {
   return apiFetch<PreviewOrderResponse>("/api/orders/preview", { method: "POST" }, token);
+}
+
+export async function placeOrderApi(
+  token: string,
+  payload: { confirmation_id: string; confirm_high_value?: boolean },
+) {
+  return apiFetch<PlacedOrderSummary>(
+    "/api/orders",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        confirmation_id: payload.confirmation_id,
+        confirm_high_value: Boolean(payload.confirm_high_value),
+      }),
+    },
+    token,
+  );
 }
 
 export async function fetchOrders(token: string) {

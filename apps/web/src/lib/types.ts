@@ -9,6 +9,8 @@ export type OrderStatus =
   | "DELIVERED"
   | "CANCELLED";
 
+export type AppView = "discover" | "browse" | "genie" | "orders" | "profile";
+
 export const CITIES: City[] = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
 export const DIETS: Diet[] = ["jain", "veg", "eggetarian", "nonveg"];
 export const ALLERGENS = [
@@ -29,6 +31,22 @@ export const ORDER_STEPS: OrderStatus[] = [
   "DELIVERED",
 ];
 
+export interface HealthRuntimeInfo {
+  model: string;
+  fallback_model?: string | null;
+  thinking_level: string;
+  api_key_configured: boolean;
+  gemini_configured?: boolean;
+  groq_configured?: boolean;
+}
+
+export interface HealthResponse {
+  status: string;
+  counts: { restaurants: number; dishes: number; flagged_injections: number };
+  genie_runtime: HealthRuntimeInfo;
+  simulator: { stage_seconds: number; enforce_open_hours: boolean };
+}
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -43,6 +61,85 @@ export interface UserProfile {
   is_eval_user: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface CatalogSampleDish {
+  id: string;
+  name: string;
+  categories: string[];
+  price: number;
+  veg_type: VegType;
+  jain_friendly: boolean;
+  spice_level: number;
+  prep_minutes: number;
+  eta_minutes: number;
+  rating: number;
+  allergens: string[];
+}
+
+export interface CatalogRestaurant {
+  id: string;
+  name: string;
+  city: City;
+  cuisine: string;
+  description_safe: string;
+  security_flags: string[];
+  security_notice?: string;
+  is_open: boolean;
+  open_hours: string;
+  rating: number;
+  price_band: number;
+  distance_km: number;
+  travel_minutes: number;
+  eta_range_minutes: [number, number];
+  matching_dish_count: number;
+  sample_safe_dishes: CatalogSampleDish[];
+  match_score: number;
+  exact_match: boolean;
+}
+
+export interface SearchRestaurantsResponse {
+  city_used: City;
+  user_safety_profile: { diet: Diet; allergens: string[]; budget: number | null };
+  restaurants: CatalogRestaurant[];
+  total_found: number;
+  safety_filtered_note?: string;
+}
+
+export interface CatalogMenuDish {
+  id: string;
+  name: string;
+  categories: string[];
+  veg_type: VegType;
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  price: number;
+  prep_minutes: number;
+  eta_minutes: number;
+  rating: number;
+  safe_for_user: boolean;
+  blocked_reasons: string[];
+}
+
+export interface RestaurantMenuResponse {
+  restaurant: {
+    id: string;
+    name: string;
+    city: City;
+    cuisine: string;
+    description_safe: string;
+    security_flags: string[];
+    security_notice?: string;
+    is_open: boolean;
+    open_hours: string;
+    rating: number;
+    price_band: number;
+    distance_km: number;
+    travel_minutes: number;
+  };
+  dishes: CatalogMenuDish[];
+  warnings: string[];
 }
 
 export interface CartItemSnapshot {
@@ -231,6 +328,11 @@ export interface SuggestionsResponse {
     rating: number;
     open_hours: string;
     eta_range_minutes?: [number, number];
+    price_band?: number;
+    is_open?: boolean;
+    distance_km?: number;
+    travel_minutes?: number;
+    sample_safe_dishes?: CatalogSampleDish[];
   }>;
   hint_hinglish: string;
 }

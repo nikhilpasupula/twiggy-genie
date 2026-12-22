@@ -54,9 +54,12 @@ export function createApp(options?: CreateAppOptions) {
       db: "sqlite",
       counts: { restaurants, dishes, flagged_injections: flagged },
       genie_runtime: {
-        model: config.geminiModel,
+        model: config.geminiApiKey ? config.geminiModel : config.groqModel,
+        fallback_model: config.groqApiKey ? config.groqModel : null,
         thinking_level: config.geminiThinkingLevel,
-        api_key_configured: Boolean(config.geminiApiKey),
+        api_key_configured: Boolean(config.geminiApiKey || config.groqApiKey),
+        gemini_configured: Boolean(config.geminiApiKey),
+        groq_configured: Boolean(config.groqApiKey),
       },
       simulator: {
         stage_seconds: config.simStageSeconds,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, X } from "lucide-react";
+import { Loader2, Sparkles, X } from "lucide-react";
 import { login, signup } from "@/lib/api";
 import { ALLERGENS, CITIES, DIETS, type City, type Diet, type UserProfile } from "@/lib/types";
 
@@ -63,21 +63,26 @@ export function AuthModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/45 backdrop-blur-sm p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-stone-200 overflow-hidden animate-fade-in-up">
-        <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-extrabold text-stone-900">
-              {mode === "login" ? "Sign in to Twiggy" : "Create your Twiggy account"}
-            </h2>
-            <p className="text-xs text-stone-500 mt-0.5">
-              Save your diet guardrails, allergens, and order history.
-            </p>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-charcoal/50 backdrop-blur-sm p-4">
+      <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-orange-100 overflow-hidden animate-fade-in-up">
+        <div className="px-5 py-4 border-b border-orange-100 bg-cream/60 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-saffron-500 to-orange-600 text-white flex items-center justify-center shadow-sm">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-charcoal">
+                {mode === "login" ? "Sign in to Twiggy Genie" : "Create your Twiggy account"}
+              </h2>
+              <p className="text-[11px] text-stone-500">
+                Save your M5 diet guardrails, allergens &amp; orders.
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full hover:bg-stone-100 flex items-center justify-center text-stone-500"
+            className="w-8 h-8 rounded-full hover:bg-orange-100 flex items-center justify-center text-stone-500"
           >
             <X className="w-4 h-4" />
           </button>
@@ -85,15 +90,15 @@ export function AuthModal({
 
         {/* Mode toggle */}
         <div className="px-5 pt-4">
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-stone-100">
+          <div className="grid grid-cols-2 p-1 rounded-xl bg-orange-100/70">
             <button
               type="button"
               onClick={() => {
                 setMode("login");
                 setError(null);
               }}
-              className={`py-2 text-xs font-bold rounded-lg transition-all ${
-                mode === "login" ? "bg-white text-stone-900 shadow-sm" : "text-stone-500"
+              className={`py-2 text-xs font-extrabold rounded-lg transition-all ${
+                mode === "login" ? "bg-white text-charcoal shadow-sm" : "text-stone-500"
               }`}
             >
               Log In
@@ -104,8 +109,8 @@ export function AuthModal({
                 setMode("signup");
                 setError(null);
               }}
-              className={`py-2 text-xs font-bold rounded-lg transition-all ${
-                mode === "signup" ? "bg-white text-stone-900 shadow-sm" : "text-stone-500"
+              className={`py-2 text-xs font-extrabold rounded-lg transition-all ${
+                mode === "signup" ? "bg-white text-charcoal shadow-sm" : "text-stone-500"
               }`}
             >
               Sign Up
@@ -115,7 +120,7 @@ export function AuthModal({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-3.5 max-h-[75vh] overflow-y-auto">
           {error && (
-            <div className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+            <div className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
               {error}
             </div>
           )}
@@ -129,7 +134,7 @@ export function AuthModal({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Aarav Mehta"
-                className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-saffron-500/30 focus:border-saffron-500"
+                className="w-full px-3 py-2 text-sm rounded-xl border border-orange-200 bg-cream/30 focus:bg-white focus:outline-none focus:ring-2 focus:ring-saffron-500/30 focus:border-saffron-500"
               />
             </div>
           )}
@@ -142,7 +147,7 @@ export function AuthModal({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-saffron-500/30 focus:border-saffron-500"
+              className="w-full px-3 py-2 text-sm rounded-xl border border-orange-200 bg-cream/30 focus:bg-white focus:outline-none focus:ring-2 focus:ring-saffron-500/30 focus:border-saffron-500"
             />
           </div>
 
@@ -155,7 +160,7 @@ export function AuthModal({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-saffron-500/30 focus:border-saffron-500"
+              className="w-full px-3 py-2 text-sm rounded-xl border border-orange-200 bg-cream/30 focus:bg-white focus:outline-none focus:ring-2 focus:ring-saffron-500/30 focus:border-saffron-500"
             />
           </div>
 
@@ -167,7 +172,7 @@ export function AuthModal({
                   <select
                     value={city}
                     onChange={(e) => setCity(e.target.value as City)}
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white focus:outline-none focus:ring-2 focus:ring-saffron-500/30"
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-orange-200 bg-white focus:outline-none focus:ring-2 focus:ring-saffron-500/30"
                   >
                     {CITIES.map((c) => (
                       <option key={c} value={c}>
@@ -186,7 +191,7 @@ export function AuthModal({
                     value={budget}
                     onChange={(e) => setBudget(e.target.value)}
                     placeholder="500"
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-saffron-500/30"
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-orange-200 bg-cream/30 focus:bg-white focus:outline-none focus:ring-2 focus:ring-saffron-500/30"
                   />
                 </div>
               </div>
@@ -200,7 +205,7 @@ export function AuthModal({
                   required
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-saffron-500/30"
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-orange-200 bg-cream/30 focus:bg-white focus:outline-none focus:ring-2 focus:ring-saffron-500/30"
                 />
               </div>
 
@@ -212,10 +217,10 @@ export function AuthModal({
                       key={d}
                       type="button"
                       onClick={() => setDiet(d)}
-                      className={`py-1.5 text-[11px] font-bold rounded-lg border capitalize transition-all ${
+                      className={`py-1.5 text-[11px] font-extrabold rounded-xl border capitalize transition-all ${
                         diet === d
                           ? "bg-saffron-500 text-white border-saffron-500"
-                          : "bg-white text-stone-600 border-stone-200 hover:bg-stone-50"
+                          : "bg-cream/50 text-stone-600 border-orange-100 hover:bg-cream"
                       }`}
                     >
                       {d}
@@ -236,10 +241,10 @@ export function AuthModal({
                         key={a}
                         type="button"
                         onClick={() => toggleAllergen(a)}
-                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border transition-all ${
+                        className={`px-2.5 py-1 text-[11px] font-bold rounded-full border transition-all capitalize ${
                           active
-                            ? "bg-rose-500 text-white border-rose-500"
-                            : "bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100"
+                            ? "bg-rose-600 text-white border-rose-600"
+                            : "bg-cream/50 text-stone-600 border-orange-100 hover:bg-orange-100/60"
                         }`}
                       >
                         {a.replace("_", " ")}
@@ -254,7 +259,7 @@ export function AuthModal({
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 rounded-xl bg-saffron-500 hover:bg-saffron-600 text-white font-bold text-sm shadow-glow flex items-center justify-center gap-2 transition-all disabled:opacity-60"
+            className="w-full py-2.5 rounded-xl bg-saffron-500 hover:bg-saffron-600 text-white font-extrabold text-sm shadow-glow flex items-center justify-center gap-2 transition-all disabled:opacity-60"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             {mode === "login" ? "Log In" : "Create Account"}

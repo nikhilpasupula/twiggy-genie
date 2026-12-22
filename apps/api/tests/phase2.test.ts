@@ -11,6 +11,7 @@ import {
   wrapUntrustedData,
 } from "@twiggy/shared";
 import { createApp } from "../src/app.js";
+import { config } from "../src/config.js";
 import { closeDb, openDatabase, setDb, type SqliteDb } from "../src/db/index.js";
 import { seedDatabase } from "../src/db/seed.js";
 import { evaluateDishSafety } from "../src/guardrails/index.js";
@@ -109,18 +110,23 @@ describe("Seeding, schema invariants & health", () => {
     expect(summary.flaggedRestaurants).toEqual([...INJECTION_RESTAURANT_IDS].sort());
   });
 
-  it("exposes /api/health with exact counts and gemini-helium low runtime config", async () => {
+  it("exposes /api/health with exact counts and active genie runtime config", async () => {
     const res = await fetch(`${baseUrl}/api/health`);
     expect(res.status).toBe(200);
     const json = (await res.json()) as {
       status: string;
       counts: { restaurants: number; dishes: number; flagged_injections: number };
-      genie_runtime: { model: string; thinking_level: string };
+      genie_runtime: {
+        model: string;
+        fallback_model: string | null;
+        thinking_level: string;
+        api_key_configured: boolean;
+      };
     };
     expect(json.status).toBe("ok");
     expect(json.counts).toEqual({ restaurants: 120, dishes: 3000, flagged_injections: 8 });
-    expect(json.genie_runtime.model).toBe("gemini-helium");
-    expect(json.genie_runtime.thinking_level).toBe("low");
+    expect(json.genie_runtime.model).toBe(config.geminiApiKey ? config.geminiModel : config.groqModel);
+    expect(json.genie_runtime.thinking_level).toBe(config.geminiThinkingLevel);
   });
 
   it("handles overnight open_hours windows like 18:00-02:00", () => {

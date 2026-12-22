@@ -28,14 +28,17 @@ export const config = {
   jwtSecret:
     process.env.JWT_SECRET ?? "dev-change-this-secret-to-a-long-random-string-in-production",
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "24h",
-  // Gemini Genie runtime configuration (Phase 4)
+  // Gemini Genie runtime configuration (Phase 4) + optional Groq fallback
   geminiApiKey: process.env.GEMINI_API_KEY ?? "",
-  geminiModel: process.env.GEMINI_MODEL ?? "gemini-helium",
+  geminiModel: process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
   geminiThinkingLevel: (process.env.GEMINI_THINKING_LEVEL ?? "low") as
     | "minimal"
     | "low"
     | "medium"
     | "high",
+  groqApiKey: process.env.GROQ_API_KEY ?? "",
+  groqModel: process.env.GROQ_MODEL ?? "openai/gpt-oss-120b",
+  groqBaseUrl: (process.env.GROQ_BASE_URL ?? "https://api.groq.com/openai/v1").replace(/\/+$/, ""),
   mcpServerUrl: process.env.MCP_SERVER_URL ?? "",
   agentMaxRounds: parseIntEnv(process.env.AGENT_MAX_ROUNDS, 8),
   // Simulator & store hours

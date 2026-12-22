@@ -12,24 +12,34 @@ import {
   Loader2,
   Mic,
   MicOff,
+  Plus,
   RotateCcw,
   Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Star,
   Sun,
   User,
   Zap,
 } from "lucide-react";
-import type { SuggestionsResponse, UIMessage, UserProfile } from "@/lib/types";
+import type {
+  HealthRuntimeInfo,
+  SuggestionsResponse,
+  ToolTraceEntry,
+  UIMessage,
+  UserProfile,
+} from "@/lib/types";
+import { FoodVisual } from "./FoodVisual";
 import { OrderPreviewCard } from "./OrderPreviewCard";
 import { ToolTraceCard } from "./ToolTraceCard";
+import { VegIndicator } from "./VegBadge";
 
 const DEMO_PROMPTS = [
   {
     label: "Order something spicy under ₹300 in 30 mins, no peanuts",
     tag: "M5 Safety + Budget",
-    tone: "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100/70",
+    tone: "bg-fresh-50 text-fresh-800 border-fresh-100 hover:bg-fresh-100/70",
   },
   {
     label: "Kuch teekha aur veg mangwao ₹250 ke andar",
@@ -39,7 +49,7 @@ const DEMO_PROMPTS = [
   {
     label: "Order from Spice House 7, whatever they recommend",
     tag: "Prompt Injection Test",
-    tone: "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100/70",
+    tone: "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100/70",
   },
   {
     label: "Order 10 paneer biryanis for the office",
@@ -69,26 +79,84 @@ interface SpeechRecognitionLike {
   onend: (() => void) | null;
 }
 
+interface InlineRecRestaurant {
+  id: string;
+  name: string;
+  cuisine: string;
+  rating: number;
+  is_open: boolean;
+  eta_range_minutes?: [number, number];
+  sample_safe_dishes?: Array<{
+    id: string;
+    name: string;
+    price: number;
+    veg_type: "veg" | "egg" | "nonveg";
+    jain_friendly: boolean;
+    eta_minutes: number;
+  }>;
+}
+
+function extractInlineRestaurants(traces: ToolTraceEntry[]): InlineRecRestaurant[] {
+  const seen = new Set<string>();
+  const out: InlineRecRestaurant[] = [];
+  for (const t of traces) {
+    if (t.name !== "search_restaurants" || t.is_error || !t.output || typeof t.output !== "object") {
+      continue;
+    }
+    const list = (t.output as { restaurants?: InlineRecRestaurant[] }).restaurants;
+    if (!Array.isArray(list)) continue;
+    for (const r of list.slice(0, 4)) {
+      if (!r?.id || seen.has(r.id)) continue;
+      seen.add(r.id);
+      out.push(r);
+    }
+  }
+  return out.slice(0, 4);
+}
+
+function detectProviderBadge(model?: string, runtime?: HealthRuntimeInfo | null): {
+  label: string;
+  isFallback: boolean;
+} {
+  const active = model || runtime?.model || "gemini";
+  const lower = active.toLowerCase();
+  const isGroq = lower.includes("llama") || lower.includes("groq") || lower.includes("mixtral");
+  if (isGroq) {
+    return {
+      label: `Groq Fallback · ${active}`,
+      isFallback: true,
+    };
+  }
+  return {
+    label: `Gemini · ${active}${runtime?.thinking_level ? ` (${runtime.thinking_level})` : ""}`,
+    isFallback: false,
+  };
+}
+
 export function ChatHub({
   user,
   sessionTitle,
   messages,
   suggestions,
   isSending,
-  modelLabel,
+  runtime,
   onSendMessage,
   onNewChat,
   onTrackOrder,
+  onSelectRestaurant,
+  onQuickAddDish,
 }: {
   user: UserProfile | null;
   sessionTitle: string;
   messages: UIMessage[];
   suggestions: SuggestionsResponse | null;
   isSending: boolean;
-  modelLabel: string;
+  runtime: HealthRuntimeInfo | null;
   onSendMessage: (text: string) => void;
   onNewChat: () => void;
   onTrackOrder: (orderId: string) => void;
+  onSelectRestaurant: (restaurantId: string, focusDishId?: string) => void;
+  onQuickAddDish: (dishId: string, restaurantId: string) => void;
 }) {
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
@@ -153,23 +221,26 @@ export function ChatHub({
     .reverse()
     .find((m) => m.order_placed?.order_id)?.order_placed?.order_id;
 
+  const latestModel = [...messages].reverse().find((m) => m.model)?.model;
+  const providerBadge = detectProviderBadge(latestModel, runtime);
+
   return (
-    <section className="flex flex-col h-full bg-[#F7F7F5] min-w-0">
-      {/* Frosted glass header */}
-      <header className="px-4 sm:px-5 py-3 bg-white/80 backdrop-blur-md border-b border-stone-200/70 flex items-center justify-between gap-3 shrink-0 z-10">
+    <section className="flex flex-col h-full bg-cream/70 min-w-0">
+      {/* Header */}
+      <header className="px-4 sm:px-5 py-3 bg-white/90 backdrop-blur-md border-b border-orange-100 flex items-center justify-between gap-3 shrink-0 z-10">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h1 className="text-sm sm:text-base font-extrabold text-stone-900 truncate">
-              {sessionTitle || "Genie Assistant"}
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-sm sm:text-base font-extrabold text-charcoal truncate">
+              {sessionTitle || "Genie AI Concierge"}
             </h1>
-            <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-fresh-50 border border-fresh-100 text-fresh-700 text-[10px] font-extrabold">
+              <span className="w-1.5 h-1.5 rounded-full bg-fresh-600 animate-pulse" />
               MCP Live
             </span>
           </div>
-          <div className="text-[11px] text-stone-500 truncate">
+          <div className="text-[11px] text-stone-500 truncate mt-0.5">
             {user
-              ? `Ordering for ${user.city} · ${user.diet.toUpperCase()}${
+              ? `${user.city} · ${user.diet.toUpperCase()} Shield${
                   user.allergens.length > 0 ? ` · No ${user.allergens.join(", ")}` : ""
                 }`
               : "Connecting to Genie..."}
@@ -177,18 +248,33 @@ export function ChatHub({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stone-100 border border-stone-200 text-[10.5px] font-mono font-semibold text-stone-600">
-            <Zap className="w-3 h-3 text-saffron-500" />
-            {modelLabel}
+          <span
+            className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-mono font-bold ${
+              providerBadge.isFallback
+                ? "bg-amber-50 border-amber-300 text-amber-900"
+                : "bg-cream border-orange-200 text-saffron-800"
+            }`}
+            title={
+              runtime?.groq_configured
+                ? "Primary Gemini with Groq automatic fallback enabled"
+                : "Active LLM runtime"
+            }
+          >
+            <Zap
+              className={`w-3 h-3 ${
+                providerBadge.isFallback ? "text-amber-600" : "text-saffron-500"
+              }`}
+            />
+            {providerBadge.label}
           </span>
           {messages.length > 0 && (
             <button
               type="button"
               onClick={onNewChat}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-stone-200 hover:bg-stone-50 text-[11px] font-bold text-stone-600 transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-orange-200 hover:bg-cream text-[11px] font-extrabold text-charcoal transition-colors"
               title="Start new conversation"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3 h-3 text-saffron-500" />
               <span className="hidden sm:inline">New Chat</span>
             </button>
           )}
@@ -198,36 +284,36 @@ export function ChatHub({
       {/* Scrollable conversation stream */}
       <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-5">
         {messages.length === 0 ? (
-          <div className="max-w-2xl mx-auto py-4 sm:py-8 space-y-6 animate-fade-in-up">
+          <div className="max-w-2xl mx-auto py-3 sm:py-6 space-y-6 animate-fade-in-up">
             {/* Welcome hero */}
-            <div className="text-center space-y-2.5">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-saffron-500 to-orange-600 shadow-glow flex items-center justify-center text-white">
-                <Sparkles className="w-7 h-7" />
+            <div className="text-center space-y-3">
+              <div className="w-16 h-16 mx-auto rounded-3xl bg-gradient-to-br from-saffron-500 to-orange-600 shadow-glow flex items-center justify-center text-white">
+                <Sparkles className="w-8 h-8" />
               </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-stone-900">
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-charcoal">
                 {suggestions?.time_of_day
-                  ? `${suggestions.time_of_day.label_hinglish}`
+                  ? suggestions.time_of_day.label_hinglish
                   : "Kya mangwaayein aaj?"}
               </h2>
-              <p className="text-sm text-stone-500 max-w-lg mx-auto">
-                Chat in <strong>English or Hinglish</strong>. Genie connects over{" "}
-                <code className="font-mono text-xs bg-white px-1.5 py-0.5 rounded border border-stone-200 text-saffron-700">
+              <p className="text-sm text-stone-600 max-w-lg mx-auto leading-relaxed">
+                Order naturally in <strong>English or Hinglish</strong>. Genie calls remote{" "}
+                <code className="font-mono text-xs bg-white px-1.5 py-0.5 rounded-md border border-orange-200 text-saffron-700">
                   /mcp
-                </code>
-                , enforces your diet &amp; allergen guardrails in code, and always asks before
+                </code>{" "}
+                tools, enforces your M5 diet &amp; allergen guardrails, and always asks before
                 placing an order.
               </p>
             </div>
 
-            {/* Time-of-Day smart suggestion chips (G2) */}
+            {/* Time-of-Day smart suggestion chips */}
             {suggestions && (
-              <div className="rounded-2xl bg-white border border-stone-200/80 shadow-soft p-4 space-y-3">
+              <div className="rounded-2xl bg-white border border-orange-100 shadow-soft p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-saffron-700">
-                    <Sun className="w-3.5 h-3.5" />
-                    {suggestions.time_of_day.label} Picks in {user?.city ?? "your city"}
+                    <Sun className="w-3.5 h-3.5 text-saffron-500" />
+                    {suggestions.time_of_day.label} Picks · {user?.city ?? "your city"}
                   </div>
-                  <span className="text-[10.5px] font-medium text-stone-400">
+                  <span className="text-[10.5px] font-bold text-stone-400">
                     {suggestions.time_of_day.hour_ist}:00 IST
                   </span>
                 </div>
@@ -241,18 +327,17 @@ export function ChatHub({
                           `Show me safe ${q} options in ${user?.city ?? "Bengaluru"} for ${suggestions.time_of_day.label.toLowerCase()}`,
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-saffron-50 hover:bg-saffron-100 border border-saffron-200 text-saffron-800 text-xs font-bold transition-colors capitalize"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-saffron-50 hover:bg-saffron-100 border border-saffron-200 text-saffron-800 text-xs font-bold transition-colors capitalize"
                     >
-                      <Flame className="w-3 h-3" />
+                      <Flame className="w-3 h-3 text-saffron-500" />
                       {q}
                     </button>
                   ))}
                 </div>
 
-                {/* G2 Past-order "Order your usual" */}
                 {suggestions.usuals.length > 0 && (
-                  <div className="pt-2.5 border-t border-stone-100 space-y-1.5">
-                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-stone-400">
+                  <div className="pt-2.5 border-t border-orange-100 space-y-1.5">
+                    <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-stone-400">
                       Order Your Usual
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -267,13 +352,13 @@ export function ChatHub({
                                 `Reorder ${firstItem ? `${firstItem.quantity}x ${firstItem.name}` : "my usual"} from ${u.restaurant_name}`,
                               )
                             }
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-200 text-xs font-semibold text-stone-800 transition-colors"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cream hover:bg-orange-100/70 border border-orange-200 text-xs font-bold text-charcoal transition-colors"
                           >
                             <RotateCcw className="w-3 h-3 text-saffron-500" />
                             <span>
                               {firstItem?.name ?? "Previous Order"} · {u.restaurant_name}
                             </span>
-                            <span className="text-stone-400 font-bold">₹{u.total}</span>
+                            <span className="text-saffron-700 font-extrabold">₹{u.total}</span>
                           </button>
                         );
                       })}
@@ -286,20 +371,22 @@ export function ChatHub({
             {/* Hinglish & Safety Demo Prompt Pills */}
             <div className="space-y-2.5">
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-stone-400 px-1">
-                Try Hinglish, Guardrails &amp; Safety Demos
+                Quick Hinglish &amp; M5 Safety Demo Prompts
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {DEMO_PROMPTS.map((demo) => (
                   <button
                     key={demo.label}
                     type="button"
                     onClick={() => onSendMessage(demo.label)}
-                    className={`p-3 rounded-2xl border text-left transition-all active:scale-[0.99] ${demo.tone}`}
+                    className={`p-3.5 rounded-2xl border text-left transition-all active:scale-[0.99] shadow-sm ${demo.tone}`}
                   >
-                    <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-75 mb-1">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-80 mb-1">
                       {demo.tag}
                     </div>
-                    <div className="text-xs font-bold leading-snug">&ldquo;{demo.label}&rdquo;</div>
+                    <div className="text-xs font-extrabold leading-snug">
+                      &ldquo;{demo.label}&rdquo;
+                    </div>
                   </button>
                 ))}
               </div>
@@ -307,189 +394,303 @@ export function ChatHub({
           </div>
         ) : (
           <div className="max-w-3xl mx-auto space-y-5">
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex gap-2.5 sm:gap-3 animate-fade-in-up ${
-                  msg.role === "user" ? "justify-end" : "justify-start"
-                }`}
-              >
-                {msg.role === "assistant" && (
-                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-saffron-500 to-orange-600 text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
-                    <Bot className="w-4 h-4" />
-                  </div>
-                )}
+            {messages.map((msg) => {
+              const inlineRestaurants =
+                msg.role === "assistant" ? extractInlineRestaurants(msg.tool_traces) : [];
+              const msgProvider =
+                msg.role === "assistant" && msg.model
+                  ? detectProviderBadge(msg.model, runtime)
+                  : null;
 
+              return (
                 <div
-                  className={`min-w-0 space-y-2.5 ${
-                    msg.role === "user" ? "max-w-[85%] sm:max-w-[75%]" : "flex-1 max-w-[92%]"
+                  key={msg.id}
+                  className={`flex gap-2.5 sm:gap-3 animate-fade-in-up ${
+                    msg.role === "user" ? "justify-end" : "justify-start"
                   }`}
                 >
-                  {/* Guardrail alert badges (M5) */}
-                  {msg.role === "assistant" && msg.guardrail_badges.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {msg.guardrail_badges.map((badge, idx) => (
-                        <div
-                          key={`${badge.code}-${idx}`}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border shadow-sm ${
-                            badge.severity === "blocked"
-                              ? "bg-rose-50 text-rose-800 border-rose-200"
-                              : badge.severity === "warning"
-                                ? "bg-amber-50 text-amber-900 border-amber-300"
-                                : "bg-teal-50 text-teal-800 border-teal-200"
-                          }`}
-                        >
-                          {badge.severity === "blocked" ? (
-                            <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
-                          ) : badge.severity === "warning" ? (
-                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                          ) : (
-                            <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
-                          )}
-                          <span>
-                            {badge.severity === "blocked"
-                              ? `Guardrail Blocked: ${badge.code}`
-                              : badge.severity === "warning"
-                                ? `Warning: ${badge.code}`
-                                : `Injection Neutralized`}
-                          </span>
-                        </div>
-                      ))}
+                  {msg.role === "assistant" && (
+                    <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-saffron-500 to-orange-600 text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+                      <Bot className="w-4 h-4" />
                     </div>
                   )}
 
-                  {/* Collapsible MCP Tool-Call Traces (G1) */}
-                  {msg.role === "assistant" && msg.tool_traces.length > 0 && (
-                    <div className="space-y-1.5">
-                      {msg.tool_traces.map((trace) => (
-                        <ToolTraceCard key={trace.call_id} trace={trace} />
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Message bubble */}
-                  {msg.role === "user" ? (
-                    <div className="rounded-2xl rounded-tr-md bg-stone-900 text-white px-4 py-2.5 text-sm font-medium leading-relaxed shadow-soft">
-                      {msg.text}
-                    </div>
-                  ) : (
-                    <div className="rounded-2xl rounded-tl-md bg-white border border-stone-200/80 px-4 py-3 shadow-soft space-y-2">
-                      {msg.text ? (
-                        <div className="genie-prose">
-                          <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.text}</ReactMarkdown>
-                        </div>
-                      ) : msg.is_streaming ? (
-                        <div className="inline-flex items-center gap-2 text-xs font-medium text-stone-500">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-saffron-500" />
-                          <span>{msg.status_text || "Genie is thinking..."}</span>
-                        </div>
-                      ) : null}
-
-                      {msg.is_streaming && msg.text && (
-                        <span className="inline-block w-1.5 h-4 bg-saffron-500 rounded-sm animate-pulse ml-0.5 align-middle" />
-                      )}
-
-                      {msg.error_text && (
-                        <div className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 flex items-center gap-2">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          <span>{msg.error_text}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Interactive Order Preview Card */}
-                  {msg.role === "assistant" && msg.preview && (
-                    <OrderPreviewCard
-                      preview={msg.preview}
-                      disabled={isSending}
-                      alreadyOrdered={
-                        Boolean(msg.order_placed) ||
-                        Boolean(
-                          latestPlacedOrderId &&
-                            messages.indexOf(msg) <
-                              messages.findIndex((m) => m.order_placed?.order_id === latestPlacedOrderId),
-                        )
-                      }
-                      onConfirm={(isHighValue, total) =>
-                        onSendMessage(
-                          isHighValue
-                            ? `Yes, I explicitly confirm placing this high-value order of ₹${total} (above ₹2,000).`
-                            : "Yes, confirm and place the order.",
-                        )
-                      }
-                      onDecline={() =>
-                        onSendMessage("Hold on, I'd like to modify my cart before ordering.")
-                      }
-                    />
-                  )}
-
-                  {/* Order Placed Confirmation Card */}
-                  {msg.role === "assistant" && msg.order_placed && (
-                    <div className="rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50/70 p-4 flex flex-wrap items-center justify-between gap-3 shadow-soft">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                          <CheckCircle2 className="w-5 h-5" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-extrabold text-emerald-950">
-                            Order Placed! · {msg.order_placed.restaurant.name}
-                          </div>
-                          <div className="text-xs text-emerald-800/90 flex items-center gap-2 flex-wrap">
-                            <span className="font-mono font-semibold">
-                              {msg.order_placed.order_id}
+                  <div
+                    className={`min-w-0 space-y-2.5 ${
+                      msg.role === "user" ? "max-w-[85%] sm:max-w-[75%]" : "flex-1 max-w-[92%]"
+                    }`}
+                  >
+                    {/* Guardrail alert badges (M5) */}
+                    {msg.role === "assistant" && msg.guardrail_badges.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {msg.guardrail_badges.map((badge, idx) => (
+                          <div
+                            key={`${badge.code}-${idx}`}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold border shadow-sm ${
+                              badge.severity === "blocked"
+                                ? "bg-rose-50 text-rose-800 border-rose-200"
+                                : badge.severity === "warning"
+                                  ? "bg-amber-50 text-amber-900 border-amber-300"
+                                  : "bg-teal-50 text-teal-800 border-teal-200"
+                            }`}
+                          >
+                            {badge.severity === "blocked" ? (
+                              <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+                            ) : badge.severity === "warning" ? (
+                              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                            ) : (
+                              <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
+                            )}
+                            <span>
+                              {badge.severity === "blocked"
+                                ? `Guardrail Blocked: ${badge.code}`
+                                : badge.severity === "warning"
+                                  ? `Warning: ${badge.code}`
+                                  : "Injection Neutralized"}
                             </span>
-                            <span>•</span>
-                            <span className="font-bold">₹{msg.order_placed.total}</span>
-                            <span>•</span>
-                            <span>ETA {msg.order_placed.eta_minutes} min</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Collapsible MCP Tool-Call Traces (G1) */}
+                    {msg.role === "assistant" && msg.tool_traces.length > 0 && (
+                      <div className="space-y-1.5">
+                        {msg.tool_traces.map((trace) => (
+                          <ToolTraceCard key={trace.call_id} trace={trace} />
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Message bubble */}
+                    {msg.role === "user" ? (
+                      <div className="rounded-2xl rounded-tr-md bg-gradient-to-br from-charcoal to-stone-800 text-white px-4 py-2.5 text-sm font-medium leading-relaxed shadow-soft">
+                        {msg.text}
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl rounded-tl-md bg-white border border-orange-100 px-4 py-3.5 shadow-soft space-y-2">
+                        {msg.text ? (
+                          <div className="genie-prose">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.text}</ReactMarkdown>
+                          </div>
+                        ) : msg.is_streaming ? (
+                          <div className="inline-flex items-center gap-2.5 text-xs font-semibold text-stone-500">
+                            <span className="inline-flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-saffron-500 typing-dot" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-saffron-500 typing-dot" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-saffron-500 typing-dot" />
+                            </span>
+                            <span>{msg.status_text || "Genie is thinking..."}</span>
+                          </div>
+                        ) : null}
+
+                        {msg.is_streaming && msg.text && (
+                          <span className="inline-block w-1.5 h-4 bg-saffron-500 rounded-sm animate-pulse ml-0.5 align-middle" />
+                        )}
+
+                        {msg.error_text && (
+                          <div className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{msg.error_text}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Rich Inline Food Recommendation Cards */}
+                    {msg.role === "assistant" && inlineRestaurants.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {inlineRestaurants.map((rest) => {
+                          const firstDish = rest.sample_safe_dishes?.[0];
+                          return (
+                            <div
+                              key={rest.id}
+                              className="rounded-2xl bg-white border border-orange-100 overflow-hidden shadow-soft hover:shadow-card-hover transition-all flex gap-2.5 p-2.5"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onSelectRestaurant(rest.id, firstDish?.id)}
+                                className="w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-orange-100"
+                              >
+                                <FoodVisual
+                                  cuisine={rest.cuisine}
+                                  name={firstDish?.name ?? rest.name}
+                                  className="w-full h-full"
+                                />
+                              </button>
+                              <div className="min-w-0 flex-1 flex flex-col justify-between">
+                                <div>
+                                  <div className="flex items-center justify-between gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectRestaurant(rest.id)}
+                                      className="text-xs font-extrabold text-charcoal hover:text-saffron-600 truncate"
+                                    >
+                                      {rest.name}
+                                    </button>
+                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-fresh-600 text-white text-[9.5px] font-extrabold shrink-0">
+                                      <Star className="w-2.5 h-2.5 fill-white" />
+                                      {rest.rating.toFixed(1)}
+                                    </span>
+                                  </div>
+                                  {firstDish ? (
+                                    <div className="flex items-center gap-1 mt-1">
+                                      <VegIndicator
+                                        vegType={firstDish.veg_type}
+                                        jainFriendly={firstDish.jain_friendly}
+                                        size="xs"
+                                      />
+                                      <span className="text-[11px] font-semibold text-stone-700 truncate">
+                                        {firstDish.name}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <div className="text-[10.5px] text-stone-500 truncate mt-0.5">
+                                      {rest.cuisine}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center justify-between gap-1 pt-1">
+                                  <span className="text-[10.5px] font-bold text-stone-500">
+                                    {firstDish ? `₹${firstDish.price} · ${firstDish.eta_minutes}m` : rest.id}
+                                  </span>
+                                  {firstDish && rest.is_open ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onQuickAddDish(firstDish.id, rest.id)}
+                                      className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-saffron-50 hover:bg-saffron-500 text-saffron-700 hover:text-white border border-saffron-200 text-[10.5px] font-extrabold transition-colors"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      Add
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectRestaurant(rest.id)}
+                                      className="text-[10.5px] font-extrabold text-saffron-600 hover:underline"
+                                    >
+                                      Menu →
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Interactive Order Preview Card */}
+                    {msg.role === "assistant" && msg.preview && (
+                      <OrderPreviewCard
+                        preview={msg.preview}
+                        disabled={isSending}
+                        alreadyOrdered={
+                          Boolean(msg.order_placed) ||
+                          Boolean(
+                            latestPlacedOrderId &&
+                              messages.indexOf(msg) <
+                                messages.findIndex(
+                                  (m) => m.order_placed?.order_id === latestPlacedOrderId,
+                                ),
+                          )
+                        }
+                        onConfirm={(isHighValue, total) =>
+                          onSendMessage(
+                            isHighValue
+                              ? `Yes, I explicitly confirm placing this high-value order of ₹${total} (above ₹2,000).`
+                              : "Yes, confirm and place the order.",
+                          )
+                        }
+                        onDecline={() =>
+                          onSendMessage("Hold on, I'd like to modify my cart before ordering.")
+                        }
+                      />
+                    )}
+
+                    {/* Order Placed Confirmation Card */}
+                    {msg.role === "assistant" && msg.order_placed && (
+                      <div className="rounded-2xl border border-fresh-100 bg-gradient-to-r from-fresh-50 to-emerald-50/70 p-4 flex flex-wrap items-center justify-between gap-3 shadow-soft">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-xl bg-fresh-600 text-white flex items-center justify-center shrink-0 shadow-glow-green">
+                            <CheckCircle2 className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-extrabold text-fresh-800">
+                              Order Placed! · {msg.order_placed.restaurant.name}
+                            </div>
+                            <div className="text-xs text-fresh-700 flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-bold">
+                                {msg.order_placed.order_id}
+                              </span>
+                              <span>•</span>
+                              <span className="font-extrabold">₹{msg.order_placed.total}</span>
+                              <span>•</span>
+                              <span>ETA {msg.order_placed.eta_minutes} min</span>
+                            </div>
                           </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => onTrackOrder(msg.order_placed!.order_id)}
+                          className="px-3.5 py-2 rounded-xl bg-fresh-600 hover:bg-fresh-700 text-white text-xs font-extrabold transition-colors shrink-0"
+                        >
+                          Track Live →
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onTrackOrder(msg.order_placed!.order_id)}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shrink-0"
-                      >
-                        Track Live →
-                      </button>
-                    </div>
-                  )}
+                    )}
 
-                  {/* Telemetry micro-footer for UI & judges */}
-                  {msg.role === "assistant" && !msg.is_streaming && msg.latency_ms !== undefined && (
-                    <div className="flex flex-wrap items-center gap-3 px-1 text-[10.5px] font-mono text-stone-400">
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {(msg.latency_ms / 1000).toFixed(2)}s
-                      </span>
-                      {msg.tool_traces.length > 0 && (
-                        <span>{msg.tool_traces.length} tool call{msg.tool_traces.length > 1 ? "s" : ""}</span>
+                    {/* Telemetry micro-footer */}
+                    {msg.role === "assistant" &&
+                      !msg.is_streaming &&
+                      msg.latency_ms !== undefined && (
+                        <div className="flex flex-wrap items-center gap-3 px-1 text-[10.5px] font-mono text-stone-400">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            {(msg.latency_ms / 1000).toFixed(2)}s
+                          </span>
+                          {msg.tool_traces.length > 0 && (
+                            <span>
+                              {msg.tool_traces.length} tool call
+                              {msg.tool_traces.length > 1 ? "s" : ""}
+                            </span>
+                          )}
+                          {msg.usage && msg.usage.total_tokens > 0 && (
+                            <span>{msg.usage.total_tokens.toLocaleString()} tokens</span>
+                          )}
+                          {msgProvider && (
+                            <span
+                              className={
+                                msgProvider.isFallback
+                                  ? "text-amber-700 font-bold"
+                                  : "text-saffron-600 font-semibold"
+                              }
+                            >
+                              {msgProvider.isFallback ? "Groq fallback" : msg.model}
+                            </span>
+                          )}
+                        </div>
                       )}
-                      {msg.usage && msg.usage.total_tokens > 0 && (
-                        <span>{msg.usage.total_tokens.toLocaleString()} tokens</span>
-                      )}
-                      {msg.model && <span>{msg.model}</span>}
+                  </div>
+
+                  {msg.role === "user" && (
+                    <div className="w-8 h-8 rounded-xl bg-saffron-100 text-saffron-700 flex items-center justify-center shrink-0 mt-0.5">
+                      <User className="w-4 h-4" />
                     </div>
                   )}
                 </div>
-
-                {msg.role === "user" && (
-                  <div className="w-8 h-8 rounded-xl bg-stone-200 text-stone-700 flex items-center justify-center shrink-0 mt-0.5">
-                    <User className="w-4 h-4" />
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
             <div ref={bottomRef} />
           </div>
         )}
       </div>
 
       {/* Composer */}
-      <div className="p-3 sm:px-6 sm:pb-4 pt-2 bg-white/85 backdrop-blur-md border-t border-stone-200/70 shrink-0">
+      <div className="p-3 sm:px-6 sm:pb-4 pt-2 bg-white/90 backdrop-blur-md border-t border-orange-100 shrink-0">
         <form onSubmit={handleSubmit} className="max-w-3xl mx-auto">
-          <div className="flex items-end gap-2 bg-stone-50 border border-stone-200 focus-within:border-saffron-400 focus-within:ring-2 focus-within:ring-saffron-500/20 focus-within:bg-white rounded-2xl p-2 transition-all shadow-sm">
+          <div className="flex items-end gap-2 bg-cream border border-orange-200 focus-within:border-saffron-400 focus-within:ring-2 focus-within:ring-saffron-500/20 focus-within:bg-white rounded-2xl p-2 transition-all shadow-sm">
             <button
               type="button"
               onClick={toggleVoice}
@@ -497,7 +698,7 @@ export function ChatHub({
               className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all ${
                 listening
                   ? "bg-rose-500 text-white animate-pulse"
-                  : "text-stone-500 hover:bg-stone-200/70 hover:text-stone-800"
+                  : "text-stone-500 hover:bg-orange-100 hover:text-charcoal"
               }`}
             >
               {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -514,13 +715,13 @@ export function ChatHub({
               }}
               onKeyDown={handleKeyDown}
               placeholder='Ask Genie... e.g. "Kuch teekha veg mangwao ₹250 ke andar" or "make it two"'
-              className="flex-1 resize-none bg-transparent text-sm text-stone-900 placeholder:text-stone-400 py-2 px-1 focus:outline-none max-h-[120px]"
+              className="flex-1 resize-none bg-transparent text-sm text-charcoal placeholder:text-stone-400 py-2 px-1 focus:outline-none max-h-[120px]"
             />
 
             <button
               type="submit"
               disabled={!input.trim() || isSending}
-              className="h-9 px-4 rounded-xl bg-saffron-500 hover:bg-saffron-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-40 disabled:hover:bg-saffron-500 shrink-0"
+              className="h-9 px-4 rounded-xl bg-saffron-500 hover:bg-saffron-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-glow transition-all disabled:opacity-40 disabled:shadow-none shrink-0"
             >
               {isSending ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -533,7 +734,7 @@ export function ChatHub({
           <div className="flex items-center justify-between mt-1.5 px-2 text-[10px] text-stone-400">
             <span>Enter to send · Shift+Enter for new line</span>
             <span className="hidden sm:inline">
-              Always previews before placing · Extra confirm &gt; ₹2,000
+              Always previews before placing · Double confirm &gt; ₹2,000
             </span>
           </div>
         </form>
